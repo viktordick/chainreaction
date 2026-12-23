@@ -1,7 +1,7 @@
 use std::vec::Vec;
 
-use sdl2::keyboard::Keycode;
-use sdl2::pixels::Color;
+use sdl3::keyboard::Keycode;
+use sdl3::pixels::Color;
 
 use crate::grid::{Owner, Point, Grid};
 use crate::menu::Config;
@@ -37,7 +37,7 @@ pub struct Game {
     cur_player: Owner,
     selected: Point,
     grid: Grid,
-    cellsize: i32,
+    cellsize: f32,
 }
 
 impl Game {
@@ -47,7 +47,7 @@ impl Game {
     pub fn grid(&self) -> &Grid { &self.grid }
     pub fn selected(&self) -> Point { self.selected }
     pub fn dim(&self) -> Point { self.grid.dim() }
-    pub fn cellsize(&self) -> i32 { self.cellsize }
+    pub fn cellsize(&self) -> f32 { self.cellsize }
 
     pub fn new(config: Config) -> Game {
         Game {
@@ -55,7 +55,7 @@ impl Game {
             cur_player: 0,
             state: State::AcceptingInput,
             grid: Grid::new(config.size),
-            selected: Point::new(0, 0),
+            selected: Point::new(0., 0.),
             cellsize: config.cellsize,
         }
     }
@@ -64,13 +64,13 @@ impl Game {
         let dim = self.grid.dim();
         match keycode {
             Keycode::Right =>
-                self.selected.re = (self.selected.re + 1) % dim.re,
+                self.selected.re = (self.selected.re + 1.) % dim.re,
             Keycode::Left =>
-                self.selected.re = (self.selected.re + dim.re - 1) % dim.re,
+                self.selected.re = (self.selected.re + dim.re - 1.) % dim.re,
             Keycode::Down =>
-                self.selected.im = (self.selected.im + 1) % dim.im,
+                self.selected.im = (self.selected.im + 1.) % dim.im,
             Keycode::Up =>
-                self.selected.im = (self.selected.im + dim.im - 1) % dim.im,
+                self.selected.im = (self.selected.im + dim.im - 1.) % dim.im,
             Keycode::Return => {
                 self.click(self.selected);
             }

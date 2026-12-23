@@ -50,15 +50,15 @@ impl Iterator for PointIter {
 
 #[derive(Clone,Copy)]
 pub struct Marble {
-    // Absolute position in pixels
-    pos: Point,
+    // Current position relative to center of owning cell, with cell size 1.0
+    pos: Complex<f32>,
     // Which owner the marble belongs to
     owner: Owner,
 }
 impl Marble {
     /* Move one step towards target, with 'steps' remaining steps afterwards */
-    fn step(&mut self, target: Point, steps: i32) {
-        self.pos = target + ((self.pos - target) * steps) / (steps + 1);
+    fn step(&mut self, target: Complex<f32>, steps: f32) {
+        self.pos = target + ((self.pos - target) * steps) / (steps + 1.);
     }
     pub fn get_owner(&self) -> Owner {
         self.owner
@@ -145,7 +145,7 @@ impl Cell {
     /* Add a marble to a cell that has room for it (in first slot)
      * Returns Err variant if there is no room (should not happen) or if the owner does not match.
      */
-    fn add_marble(&mut self, owner: Owner, cellsize: i32) -> Result<(), ()>{
+    fn add_marble(&mut self, owner: Owner) -> Result<(), ()>{
         if *self.owner.get_or_insert(owner) != owner {
             // Set owner if it is not yet set, but return an error if it is set differently
             return Err(())
@@ -154,7 +154,6 @@ impl Cell {
             return Err(())
         }
         self.count += 1;
-        let center = self.coord * cellsize + Point::new(cellsize/2, cellsize/2);
         for direction in 0..4 {
             if !self.has_neighbor[direction] || self.residing()[direction].is_some() {
                 continue;
@@ -162,7 +161,8 @@ impl Cell {
             self.residing_mut()[direction].get_or_insert_with(|| 
                 Marble {
                     owner: owner,
-                    pos: center + cellsize/4 * DIRECTIONS[direction],
+                    target: self.coord,
+                    pos: 0.25 * DIRECTIONS[direction],
                 }
             );
             break
@@ -193,8 +193,9 @@ impl Cell {
     }
 
     /* Receive one marble from a neighbor */
-    fn receive(&mut self, direction: usize, marble: Marble) {
+    fn receive(&mut self, direction: usize, mut marble: Marble) {
         self.owner = Some(marble.owner);
+        marble.target = self.coord;
         self.incoming_mut()[direction] = Some(marble);
         self.count += 1;
     }
@@ -239,10 +240,10 @@ impl Cell {
         }
     }
 
-    fn step(&mut self, steps: i32, cellsize: i32) {
-        let center = self.coord * cellsize + Point::new(cellsize/2, cellsize/2);
+    fn step(&mut self, steps: f32, cellsize: f32) {
+        let center = self.coord * cellsize + Point::new(cellsize/2., cellsize/2.);
         for direction in 0..4 {
-            let target = center + cellsize/4 *DIRECTIONS[direction];
+            let target = center + cellsize/4. *DIRECTIONS[direction];
             for slot in 0..3 {
                 if let Some(marble) = self.slots[slot][direction].as_mut() {
                     marble.step(target, steps);
@@ -261,7 +262,7 @@ impl Grid {
         let mut cells: Vec<Cell> = Vec::with_capacity(dim.re as usize * dim.im as usize);
         for x in 0..dim.re {
             for y in 0..dim.im {
-                cells.push(Cell::new(Point::new(x as i32, y as i32), dim));
+                cells.push(Cell::new(Point::new(x as f32, y as f32), dim));
             }
         }
         Grid {
@@ -342,7 +343,7 @@ impl Grid {
      * Returns the Err variant if the cell belongs to someone else.
      * May be called in AcceptingInput state.
      */
-    pub fn add_marble(&mut self, coord: Point, owner: Owner, cellsize: i32) -> Result<State, ()> {
+    pub fn add_marble(&mut self, coord: Point, owner: Owner, cellsize: f32) -> Result<State, ()> {
         let cell = self.cell_mut(coord);
         cell.add_marble(owner, cellsize)?;
         Ok(
@@ -355,7 +356,7 @@ impl Grid {
     }
 
     /* Perform one animation step */
-    pub fn step(&mut self, state: State, cellsize: i32) -> State {
+    pub fn step(&mut self, state: State, cellsize: f32) -> State {
         match state {
             State::AcceptingInput => state,
             State::Animating(steps) => {

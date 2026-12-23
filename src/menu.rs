@@ -1,17 +1,16 @@
 use std::vec::Vec;
 use std::time::Duration;
 
-use sdl2::EventPump;
-use sdl2::VideoSubsystem;
-use sdl2::event::{Event,WindowEvent};
-use sdl2::keyboard::Keycode;
-use sdl2::pixels::Color;
-use sdl2::rect::Rect;
-use sdl2::gfx::primitives::DrawRenderer;
+use sdl3::EventPump;
+use sdl3::VideoSubsystem;
+use sdl3::event::{Event,WindowEvent};
+use sdl3::keyboard::Keycode;
+use sdl3::pixels::Color;
+use sdl3::rect::Rect;
 
 use crate::grid::Point;
 use crate::game::Player;
-use crate::render::{create_texture, gradient};
+use crate::render::{create_texture, gradient_circle};
 
 fn color(x: u8, y: u8) -> Color {
     // Map a 256x256 square onto a color, separating into six segments with the primary and
@@ -116,7 +115,7 @@ pub fn show_menu(video: &VideoSubsystem, event_pump: &mut EventPump) -> Result<C
                         players.push(Player::new(col));
                         marbles.push(
                             create_texture(&creator, 61, 61, |canvas| {
-                                gradient(&canvas, 30, 30, 30, col)?;
+                                gradient_circle(&canvas, 30., 30., 30., col, col)?;
                                 Ok(())
                             })?
                         );
