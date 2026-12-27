@@ -47,7 +47,6 @@ impl Iterator for PointIter {
     }
 }
 
-
 #[derive(Clone,Copy)]
 pub struct Marble {
     // Absolute position in pixels

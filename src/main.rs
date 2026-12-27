@@ -2,6 +2,7 @@ mod game;
 mod grid;
 mod render;
 mod menu;
+mod board;
 
 use crate::game::Game;
 use crate::render::run_game;
