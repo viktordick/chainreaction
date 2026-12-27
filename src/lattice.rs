@@ -1,3 +1,5 @@
+use array_macro::array;
+
 /* Depending on the visualization, a cell might have different fields.
  * What is needed is a marble type, a method for determining if a cell is full and a method that
  * moves marbles from one cell to its neighbors.
@@ -12,7 +14,7 @@ impl Point {
     fn new(x: usize, y: usize) -> Point {
         Point{x:x, y:y}
     }
-    fn shift(&self, dim: Point, dir: u8) -> Option<Point> {
+    fn shift(&self, dim: Point, dir: usize) -> Option<Point> {
         let mut x = self.x;
         let mut y = self.y;
         match dir {
@@ -55,44 +57,57 @@ trait Cell {
     fn is_full(&self) -> bool;
     /* For a full cell, move one marble each to each of its neighbors.
      */
-    fn explode(&mut self, other: &mut HalfLattice<Self>) -> bool where Self: Sized;
+    fn recv(&mut self, other: &mut Self, dir: usize);
 }
 
-#[derive(Clone, Copy, Debug)]
-pub enum State {
-    Idle,
+// Render-specific cell plus neighborhood info
+struct FullCell<C: Cell> {
+    c: C,
+    me: usize,
+    neighbors: [Option<usize>; 4],
 }
-
-/* Either even or odd sublattice */
-struct HalfLattice<C: Cell> {
-    // 0 or 1. The vector below contains in its ith entry the entry at index 2i+offset of the full
-    //   lattice
-    offset: usize,
-    cells: Vec<C>,
+impl<C: Cell> FullCell<C> {
+    fn spread(&mut self, dst: &mut Vec<FullCell<C>>) {
+        for i in 0..4 {
+            if let Some(idx) = self.neighbors[i] {
+                dst[idx].recv(self, (i+2)%4);
+            }
+        }
+    }
+    fn add(&mut self, marble: C::Marble) { self.c.add(marble) }
+    fn is_full(&self) -> bool { self.c.is_full() }
+    fn recv(&mut self, other: &mut Self, dir: usize) { self.c.recv(&mut other.c, dir) }
 }
 
 struct Lattice<C: Cell> {
     dim: Point,
     idx: Indexer,
-    lat: [HalfLattice<C>;2],
+    lat: [Vec<FullCell<C>>;2],
     // Only this parity might be full on the next scan
     scan_parity: usize,
 }
 impl<C: Cell> Lattice<C> {
     fn new(dim: Point) -> Self {
         let idx = Indexer::new(dim);
-        let mut lat = [
-            HalfLattice::<C>{offset: 0, cells: Vec::new()},
-            HalfLattice::<C>{offset: 1, cells: Vec::new()},
-        ];
+        let mut lat = [Vec::new(), Vec::new()];
         for odd in 0..2 {
             // If there is an odd number of points, the even sublattice has one more element than
             // the odd one
             let size = dim.x*dim.y 
                 + if dim.x*dim.y%2 == 1 && odd == 0 { 1 } else { 0 };
-            lat[odd].cells.reserve(size);
+            lat[odd].reserve(size);
             for i in 0..size {
-                lat[odd].cells.push(C::new(dim, idx.at(odd+2*i)));
+                let me = idx.at(odd+2*i);
+                let nb = array![dir => {
+                    if let Some(pos) = me.shift(dim, dir) {
+                        Some(idx.idx(pos)/2)
+                    } else { None }
+                }; 4];
+                lat[odd].push(FullCell::<C> {
+                    c: Cell::new(dim, me),
+                    me: i,
+                    neighbors: nb,
+                });
             }
         }
         Lattice {
@@ -104,17 +119,17 @@ impl<C: Cell> Lattice<C> {
     }
 
     /* Add a marble to one cell.
-     * If it is becomes full, it directly explodes.
+     * If it is becomes full, it directly spreads.
      * Returns if that is the case.
      */
     fn add(&mut self, pos: Point, marble: C::Marble) -> bool {
         let odd = (pos.x+pos.y)%2;
         let [a, b] = &mut self.lat;
         let (src, dst) = if odd == 0 { (a, b) } else { (b, a) };
-        let cell = &mut src.cells[self.idx.idx(pos)/2];
+        let cell = &mut src[self.idx.idx(pos)/2];
         cell.add(marble);
         if cell.is_full() {
-            cell.explode(dst);
+            cell.spread(dst);
             self.scan_parity = 1 - odd;
             true
         } else {
@@ -125,17 +140,50 @@ impl<C: Cell> Lattice<C> {
     /* After finishing the animation, call this to scan if any more cells are now full, exploding
      * them if it is the case. Returns if that is the case.
      */
-    fn scan_explode(&mut self) -> bool {
+    fn scan_spread(&mut self) -> bool {
         let mut changed = false;
+        let odd = self.scan_parity;
+        let idx = self.idx;
         let [a, b] = &mut self.lat;
         let (src, dst) = if self.scan_parity == 0 { (a, b) } else { (b, a) };
-        for cell in src.cells.iter_mut() {
+        for cell in src.iter_mut() {
             if cell.is_full() {
-                cell.explode(dst);
+                cell.spread(dst);
                 changed = true;
             }
         }
         self.scan_parity = 1 - self.scan_parity;
         changed
+    }
+}
+
+struct SimpleCell {
+    idx: usize,
+    size: usize,
+    count: usize,
+}
+
+impl Cell for SimpleCell {
+    type Marble = ();
+    /* Create a cell at position pos in lattice dim*/
+    fn new(dim: Point, pos: Point) -> Self {
+        Self {
+            idx: Indexer::new(dim).idx(pos),
+            size: 0,
+            count: 0,
+        }
+    }
+    /* Add a marble to this cell */
+    fn add(&mut self, marble: Self::Marble) {
+        self.count += 1;
+    }
+    /* Check if cell has at least as many marbles as neighbors */
+    fn is_full(&self) -> bool {
+        self.count >= self.size
+    }
+    /* For a full cell, move one marble each to each of its neighbors. */
+    fn recv(&mut self, other: &mut Self, dir: usize) {
+        other.count -= 1;
+        self.count += 1;
     }
 }
