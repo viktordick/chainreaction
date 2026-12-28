@@ -1,9 +1,37 @@
+use std::ops::Not;
 use array_macro::array;
 
-/* Depending on the visualization, a cell might have different fields.
- * What is needed is a marble type, a method for determining if a cell is full and a method that
- * moves marbles from one cell to its neighbors.
- */
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Direction {
+    Right,
+    Up,
+    Left,
+    Down,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Parity {
+    Even,
+    Odd,
+}
+impl Parity {
+    fn of(x: usize, y: usize) -> Self {
+        match (x^y) & 1 {
+            0 => Self::Even,
+            _ => Self::Odd,
+        }
+    }
+}
+impl Not for Parity {
+    type Output = Self;
+    fn not(self) -> Self {
+        match self {
+            Self::Even => Self::Odd,
+            Self::Odd => Self::Even,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Point {
     x: usize,
@@ -11,9 +39,9 @@ struct Point {
 }
 
 impl Point {
-    fn new(x: usize, y: usize) -> Point {
-        Point{x:x, y:y}
-    }
+    /* Give neighbor point if it is within bounds 
+     * dir is a neighboring direction: right, top, left, down
+     */
     fn shift(&self, dim: Point, dir: usize) -> Option<Point> {
         let mut x = self.x;
         let mut y = self.y;
@@ -24,29 +52,50 @@ impl Point {
             3 => { if y == dim.y {return None}; y += 1 },
             _ => return None,
         };
-        Some(Point::new(x, y))
+        Some(Point{x, y})
     }
 }
 
-/* Helper struct to convert between a flat index and a two dimensional one */
+/* Helper struct to convert between a flat index and parity to two dimensional coordinates and vice
+ * versa.
+ * If the width of the grid is even, at a row change the same parity occurs twice.
+ * */
 #[derive(Clone, Copy)]
-struct Indexer {
+struct ParityIndexer {
     width: usize,
 }
-impl Indexer {
+impl ParityIndexer {
     fn new(dim: Point) -> Self {
         Self{ width: dim.x }
     }
     // Point -> Index
-    fn idx(&self, p: Point) -> usize {
-        p.y*self.width + p.x
+    fn index_of(&self, p: Point) -> (Parity, usize) {
+        // This one is easy, it makes no difference if the width is even.
+        // At the row change, it only switches if the odd or even points are the ones that need
+        // rounding down by the division by two.
+        (Parity::of(p.x, p.y), (p.y * self.width + p.x) / 2)
     }
     // Index -> Point
-    fn at(&self, i: usize) -> Point {
-        Point::new(i%self.width, i/self.width)
+    fn point_at(&self, parity: Parity, index: usize) -> Point {
+        // Double the index and compute its coordinates, which will yield the start of a group of
+        // two entries, one of which is the required one. Add one if the parity does not match.
+        let (mut x, mut y) = (2 * index % self.width, 2 * index / self.width);
+        if parity != Parity::of(x, y) {
+            // Advance to next coordinate
+            x += 1;
+            if x == self.width {
+                x = 0;
+                y += 1;
+            }
+        }
+        Point{x, y}
     }
 }
 
+/* Depending on the visualization, a cell might have different fields.
+ * What is needed is a marble type, a method for determining if a cell is full and a method that
+ * moves marbles from one cell to its neighbors.
+ */
 trait Cell {
     type Marble;
     /* Create a cell at position pos in lattice dim*/
@@ -55,15 +104,13 @@ trait Cell {
     fn add(&mut self, marble: Self::Marble);
     /* Check if cell has at least as many marbles as neighbors */
     fn is_full(&self) -> bool;
-    /* For a full cell, move one marble each to each of its neighbors.
-     */
+    /* Take a marble from a neighbor */
     fn recv(&mut self, other: &mut Self, dir: usize);
 }
 
 // Render-specific cell plus neighborhood info
 struct FullCell<C: Cell> {
     c: C,
-    me: usize,
     neighbors: [Option<usize>; 4],
 }
 impl<C: Cell> FullCell<C> {
@@ -143,7 +190,6 @@ impl<C: Cell> Lattice<C> {
     fn scan_spread(&mut self) -> bool {
         let mut changed = false;
         let odd = self.scan_parity;
-        let idx = self.idx;
         let [a, b] = &mut self.lat;
         let (src, dst) = if self.scan_parity == 0 { (a, b) } else { (b, a) };
         for cell in src.iter_mut() {
@@ -158,7 +204,6 @@ impl<C: Cell> Lattice<C> {
 }
 
 struct SimpleCell {
-    idx: usize,
     size: usize,
     count: usize,
 }
@@ -168,7 +213,6 @@ impl Cell for SimpleCell {
     /* Create a cell at position pos in lattice dim*/
     fn new(dim: Point, pos: Point) -> Self {
         Self {
-            idx: Indexer::new(dim).idx(pos),
             size: 0,
             count: 0,
         }
