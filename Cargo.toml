@@ -6,13 +6,13 @@ edition = "2021"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
-num-complex = "0.4.0"
+# num-complex = "0.4.0"
 array-macro = "2.1.5"
 
-[dependencies.sdl2]
-version = "0.35.2"
-default-features = false
-features = ["gfx", "ttf"]
+# [dependencies.sdl2]
+# version = "0.35.2"
+# default-features = false
+# features = ["gfx", "ttf"]
 
 # [profile.release]
 # opt-level = 'z'

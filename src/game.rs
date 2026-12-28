@@ -3,7 +3,7 @@ use array_macro::array;
 
 type Owner = usize;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(usize)]
 pub enum Direction {
     Right = 0,
@@ -46,7 +46,7 @@ impl Not for Parity {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Point {
     x: usize,
     y: usize,
@@ -129,9 +129,8 @@ impl Lattice {
         let create_lat = |parity| {
             // If there is an odd number of points, the even sublattice has one more element than
             // the odd one
-            let size = dim.x*dim.y
-                + if Parity::of(dim.x, dim.y) == Parity::Odd
-                && parity == Parity::Even { 0 } else { 1 };
+            let size = dim.x*dim.y/2
+                + if dim.x*dim.y%2 == 1 && parity == Parity::Even { 1 } else { 0 };
             let mut lat = Vec::new();
             lat.reserve(size);
             for index in 0..size {
@@ -203,5 +202,82 @@ impl Lattice {
         }
         self.may_contain_full = !self.may_contain_full;
         changed
+    }
+}
+
+
+#[test]
+fn construction_3x3() {
+    let lattice = Lattice::new(Point { x: 3, y: 3 });
+
+    assert_eq!(lattice.even.len(), 5);
+    assert_eq!(lattice.odd.len(), 4);
+}
+
+#[test]
+fn indexer_roundtrip() {
+    for width in 1..10 {
+        for height in 1..10 {
+            let idx = ParityIndexer::new(Point { x: width, y: height });
+
+            for y in 0..height {
+                for x in 0..width {
+                    let p = Point { x, y };
+                    let (parity, index) = idx.index_of(p);
+
+                    assert_eq!(
+                        idx.point_at(parity, index),
+                        p,
+                        "Failed for {width}x{height}, ({x},{y})"
+                    );
+                }
+            }
+        }
+    }
+}
+#[test]
+fn neighbors_have_correct_directions() {
+    for width in 1..10 {
+        for height in 1..10 {
+            let dim = Point { x: width, y: height };
+            let lattice = Lattice::new(dim);
+
+            for parity in [Parity::Even, Parity::Odd] {
+                let cells = match parity {
+                    Parity::Even => &lattice.even,
+                    Parity::Odd => &lattice.odd,
+                };
+
+                for (i, cell) in cells.iter().enumerate() {
+                    let pos = lattice.idx.point_at(parity, i);
+
+                    for dir in Direction::ALL {
+                        let expected = match dir {
+                            Direction::Right if pos.x + 1 < width =>
+                                Some(Point { x: pos.x + 1, y: pos.y }),
+                            Direction::Up if pos.y > 0 =>
+                                Some(Point { x: pos.x, y: pos.y - 1 }),
+                            Direction::Left if pos.x > 0 =>
+                                Some(Point { x: pos.x - 1, y: pos.y }),
+                            Direction::Down if pos.y + 1 < height =>
+                                Some(Point { x: pos.x, y: pos.y + 1 }),
+                            _ => None,
+                        };
+
+                        let actual = cell.neighbors[dir.index()]
+                            .map(|nb| lattice.idx.point_at(!parity, nb));
+
+                        assert_eq!(
+                            actual,
+                            expected,
+                            "{width}x{height}, cell ({}, {}), direction {:?}",
+                            pos.x,
+                            pos.y,
+                            dir,
+                        );
+                    }
+                }
+            }
+        }
     }
 }
