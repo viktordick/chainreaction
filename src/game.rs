@@ -9,6 +9,10 @@ pub struct Cell {
     count: usize,
     size: usize,
 }
+impl Cell {
+    pub fn count(&self) -> usize { self.count }
+    pub fn size(&self) -> usize { self.size }
+}
 
 #[derive(Debug, PartialEq)]
 pub enum BoardState {
@@ -18,9 +22,9 @@ pub enum BoardState {
 
 #[derive(Clone, Copy, Debug)]
 pub struct MovementEvent {
-    src: usize,
-    dst: usize,
-    dir: Direction,
+    pub src: usize,
+    pub dst: usize,
+    pub dir: Direction,
 }
 
 pub struct Board<'a> {

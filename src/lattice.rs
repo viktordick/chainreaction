@@ -3,7 +3,7 @@
  * mutable references for next-neighbor interactions.
  */
 
-use std::ops::{Not, Index};
+use std::ops::{Not, Index, Neg};
 use array_macro::array;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -23,6 +23,13 @@ impl Direction {
     ];
     pub fn index(self) -> usize {
         self as usize
+    }
+}
+
+impl Neg for Direction {
+    type Output = Self;
+    fn neg(self) -> Self::Output {
+        Direction::ALL[(self.index()+2)%4]
     }
 }
 

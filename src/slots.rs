@@ -8,7 +8,7 @@
 use array_macro::array;
 
 use crate::lattice::{Direction, Parity, Lattice, LatticeOf, Neighborhood};
-use crate::game::{Cell, Owner};
+use crate::game::{Cell, Owner, MovementEvent};
 
 #[derive(Debug, Copy, Clone, Default)]
 struct Pos {
@@ -26,19 +26,130 @@ struct Piece {
 }
 
 // One direction in a cell - can hold up to two Pieces
+#[derive(Default)]
 struct Slot {
-    pieces: [Option<Piece>; 2],
+    // preferred slot
+    preferred: Option<Piece>,
+    // temporary slot. When receiving pieces from neighbors, they are first put here and then sorted
+    // into the preferred slot, possibly changing direction
+    pending: Option<Piece>,
 }
 
 struct VisualCell {
     slots: [Option<Slot>; 4],
 }
 impl VisualCell {
-    fn new(lat: &Lattice, nb: &Neighborhood, parity: Parity, index: usize) -> Self {
+    fn new(nb: &Neighborhood, parity: Parity, index: usize) -> Self {
         let mut slots = array![dir => None; 4];
         for (dir, _) in nb.iter(parity, index) {
-            slots[dir.index()].insert(Slot{ pieces: [None; 2] });
+            slots[dir.index()] = Some(Slot::default());
         }
         Self {slots}
+    }
+    /* After a full sweep with movements, call this to balance slots.
+    */
+    fn balance(&mut self, cell: &Cell) {
+        let priority = [0, 1, 3, 2];
+
+        if cell.count() < cell.size() {
+            // Move pieces from pending to preferred.
+            for rotation in priority {
+                for dstdir in 0..4 {
+                    let srcdir = (dstdir + rotation) % 4;
+
+                    if dstdir == srcdir {
+                        if let Some(slot) = self.slots[dstdir].as_mut() {
+                            if slot.preferred.is_none() {
+                                slot.preferred = slot.pending.take();
+                            }
+                        }
+                        continue;
+                    }
+
+                    let (dst, src) = if dstdir < srcdir {
+                        let (l, r) = self.slots.split_at_mut(srcdir);
+                        (&mut l[dstdir], &mut r[0])
+                    } else {
+                        let (l, r) = self.slots.split_at_mut(dstdir);
+                        (&mut r[0], &mut l[srcdir])
+                    };
+
+                    if let (Some(dst), Some(src)) = (dst.as_mut(), src.as_mut()) {
+                        if dst.preferred.is_none() {
+                            dst.preferred = src.pending.take();
+                        }
+                    }
+                }
+            }
+        } else {
+            // Move pieces from preferred to pending.
+            for rotation in priority {
+                for dstdir in 0..4 {
+                    let srcdir = (dstdir + rotation) % 4;
+
+                    if dstdir == srcdir {
+                        if let Some(slot) = self.slots[dstdir].as_mut() {
+                            if slot.pending.is_none() {
+                                slot.pending = slot.preferred.take();
+                            }
+                        }
+                        continue;
+                    }
+
+                    let (dst, src) = if dstdir < srcdir {
+                        let (l, r) = self.slots.split_at_mut(srcdir);
+                        (&mut l[dstdir], &mut r[0])
+                    } else {
+                        let (l, r) = self.slots.split_at_mut(dstdir);
+                        (&mut r[0], &mut l[srcdir])
+                    };
+
+                    if let (Some(dst), Some(src)) = (dst.as_mut(), src.as_mut()) {
+                        if dst.pending.is_none() {
+                            dst.pending = src.preferred.take();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct Slots<'a> {
+    nb: &'a Neighborhood<'a>,
+    slots: LatticeOf<'a, VisualCell>,
+}
+
+impl<'a> Slots<'a> {
+    fn new(lat: &'a Lattice, nb: &'a Neighborhood) -> Self {
+        let slots = LatticeOf::new(&lat, |parity, index| {
+            VisualCell::new(&nb, parity, index)
+        });
+        Self { nb, slots }
+    }
+
+    /* As reaction to a movement operation, move a piece from the source (from the given direction,
+     * preferably from the pending slot and falling back to the preferred) to the destination (always into
+     * the pending slot, which is expected to be free).
+     * The sorting into the preferred slot happens in `balance`.
+     */
+    fn on_move(&mut self, parity: Parity, event: MovementEvent) {
+        let dir = event.dir;
+        let (src, dst) = self.slots.split_mut(parity);
+
+        let srcslot = src[event.src].slots[dir.index()]
+            .as_mut()
+            .expect("invalid srcdir");
+
+        let piece = srcslot.pending.take()
+            .or_else(|| srcslot.preferred.take())
+            .expect("no piece to move");
+
+        let dstslot = dst[event.dst].slots[(-dir).index()]
+            .as_mut()
+            .expect("invalid dstdir");
+
+        assert!(dstslot.pending.is_none(), "expected pending slot to be empty");
+        dstslot.pending = Some(piece);
     }
 }
