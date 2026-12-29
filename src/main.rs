@@ -1,3 +1,4 @@
+mod lattice;
 mod game;
 /*
 mod grid;
