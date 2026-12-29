@@ -1,12 +1,14 @@
 /* This module contains visualization state.
  * While the game logic itself does not depend on it, some common logic holds for almost every
- * visualization: Every cell contains slots for marbles facing towards its neighbors.
- * Every slot can hold one marble, but temporarily also a second one.
- * A marble has a position, both stored as floating point coordinates relative to the center of the
- * cell, with (1.0, 0.0) being the displacement towards the neighbor cell's center.
+ * visualization: Every cell contains slots for pieces facing towards its neighbors.
+ * Every slot can hold one piece, but temporarily also a second one.
+ * A piece has a position, stored as floating point coordinate within the lattice (distance between
+ * two cells is 1.0).
  */
+use array_macro::array;
 
-use crate::game::{Direction, Point, Owner};
+use crate::lattice::{Direction, Parity, Lattice, LatticeOf, Neighborhood};
+use crate::game::{Cell, Owner};
 
 #[derive(Debug, Copy, Clone, Default)]
 struct Pos {
@@ -15,11 +17,28 @@ struct Pos {
 }
 
 #[derive(Debug, Copy, Clone, Default)]
-struct Marble {
+struct Piece {
+    // Determines the color that the piece should be drawn in. Can temporarily be different from
+    // the color of the cell - a cell changes owner at the start of a movement, but the existing
+    // pieces in it change it at the end.
     owner: Owner,
     pos: Pos,
 }
 
+// One direction in a cell - can hold up to two Pieces
+struct Slot {
+    pieces: [Option<Piece>; 2],
+}
+
 struct VisualCell {
-    slots: [[Option<Marble>; 4]; 2],
+    slots: [Option<Slot>; 4],
+}
+impl VisualCell {
+    fn new(lat: &Lattice, nb: &Neighborhood, parity: Parity, index: usize) -> Self {
+        let mut slots = array![dir => None; 4];
+        for (dir, _) in nb.iter(parity, index) {
+            slots[dir.index()].insert(Slot{ pieces: [None; 2] });
+        }
+        Self {slots}
+    }
 }

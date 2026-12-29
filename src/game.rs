@@ -16,14 +16,20 @@ pub enum BoardState {
     Full(Parity),
 }
 
-pub struct Board {
-    lat: Lattice,
-    nb: Neighborhood,
-    cells: LatticeOf<Cell>,
+#[derive(Clone, Copy, Debug)]
+pub struct MovementEvent {
+    src: usize,
+    dst: usize,
+    dir: Direction,
 }
-impl Board {
-    pub fn new(lat: Lattice) -> Self {
-        let nb = Neighborhood::new(lat);
+
+pub struct Board<'a> {
+    lat: &'a Lattice,
+    nb: &'a Neighborhood<'a>,
+    cells: LatticeOf<'a, Cell>,
+}
+impl<'a> Board<'a> {
+    pub fn new(lat: &'a Lattice, nb: &'a Neighborhood) -> Self {
         let cells = LatticeOf::new(lat, |parity, index| {
             Cell {
                 owner: None,
@@ -54,10 +60,10 @@ impl Board {
     }
 
     /* Scan any possibly full cells and spread them to neighboring cells.
-     * For every movement, the given callable is called with source and target index and direction
+     * For every movement event, the callback is called.
      * */
-    pub fn sweep<F>(&mut self, parity: Parity, mut callback: F) -> BoardState
-        where F: FnMut(usize, usize, Direction)
+    pub fn sweep<F>(&mut self, parity: Parity, mut on_move: F) -> BoardState
+        where F: FnMut(MovementEvent)
     {
         let mut full = false; // If any neighbor became full
         let (src, dst) = self.cells.split_mut(parity);
@@ -74,7 +80,7 @@ impl Board {
                     if dst[nb].count >= dst[nb].size {
                         full = true;
                     }
-                    callback(index, nb, dir);
+                    on_move(MovementEvent{src: index, dst: nb, dir});
                 }
             }
         }
@@ -83,6 +89,9 @@ impl Board {
         } else {
             BoardState::Idle
         }
+    }
+    pub fn sweep_silent(&mut self, parity: Parity) -> BoardState {
+        self.sweep(parity, |_| {})
     }
 }
 
@@ -93,7 +102,6 @@ impl Board {
 fn test_board() {
     let lat = Lattice::new(3, 3);
     let mut board = Board::new(lat);
-    let cb = |_, _, _| {};
     fn collect<T>(board: &Board, observer: impl Fn(&Cell) -> T) -> Vec<Vec<T>> {
         [Parity::Even, Parity::Odd].iter().map(|p| {
             board.cells[*p].iter().map(&observer).collect()
@@ -106,19 +114,19 @@ fn test_board() {
     assert_eq!(board.add(0, 0, 1), Ok(BoardState::Idle));
     assert_eq!(board.add(0, 0, 2), Err(()));
     assert_eq!(board.add(0, 0, 1), Ok(BoardState::Full(Parity::Even)));
-    assert_eq!(board.sweep(Parity::Even, cb), BoardState::Idle);
+    assert_eq!(board.sweep_silent(Parity::Even), BoardState::Idle);
     assert_eq!(board.cells[Parity::Even][0].count, 0);
     assert_eq!(board.cells[Parity::Odd][0].count, 1);
     // Now add 4 marbles from player 2 there.
     for i in 0..3 {
         if let Ok(BoardState::Full(parity)) = board.add(0, 0, 2) {
-            assert_eq!(board.sweep(parity, cb), BoardState::Idle);
+            assert_eq!(board.sweep_silent(parity), BoardState::Idle);
         }
     }
     assert_eq!(board.add(0, 0, 2), Ok(BoardState::Full(Parity::Even)));
     assert_eq!(collect(&board, |c: &Cell| c.count), [vec![2, 0, 0, 0, 0], vec![2, 2, 0, 0]]);
-    board.sweep(Parity::Even, cb);
+    board.sweep_silent(Parity::Even);
     assert_eq!(collect(&board, |c: &Cell| c.count), [vec![0, 0, 0, 0, 0], vec![3, 3, 0, 0]]);
-    board.sweep(Parity::Odd, cb);
+    board.sweep_silent(Parity::Odd);
     assert_eq!(collect(&board, |c: &Cell| c.count), [vec![2, 1, 2, 1, 0], vec![0, 0, 0, 0]]);
 }

@@ -1,15 +1,6 @@
 mod lattice;
 mod game;
-/*
-mod grid;
-mod render;
-mod menu;
-mod lattice;
-
-use crate::game::Game;
-use crate::render::run_game;
-use crate::menu::show_menu;
-*/
+mod slots;
 
 pub fn main() -> Result<(), String> {
     /*

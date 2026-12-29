@@ -85,13 +85,13 @@ impl Lattice {
     pub fn height(&self) -> usize { self.height }
 }
 
-pub struct LatticeOf<T> {
-    lat: Lattice,
+pub struct LatticeOf<'a, T> {
+    lat: &'a Lattice,
     even: Vec<T>,
     odd: Vec<T>,
 }
-impl<T> LatticeOf<T> {
-    pub fn new<F>(lat: Lattice, populate: F) -> Self 
+impl<'a, T> LatticeOf<'a, T> {
+    pub fn new<F>(lat: &'a Lattice, populate: F) -> Self 
         where F: Fn(Parity, usize) -> T
     {
         let create_lat = |parity| {
@@ -105,7 +105,7 @@ impl<T> LatticeOf<T> {
             }
             elems
         };
-        LatticeOf::<T> {
+        LatticeOf::<'a, T> {
             lat: lat,
             even: create_lat(Parity::Even),
             odd: create_lat(Parity::Odd),
@@ -118,7 +118,7 @@ impl<T> LatticeOf<T> {
         }
     }
 }
-impl<T> Index<Parity> for LatticeOf<T> {
+impl<'a, T> Index<Parity> for LatticeOf<'a, T> {
     type Output = Vec<T>;
     fn index(&self, parity: Parity) -> &Self::Output {
         match parity {
@@ -129,11 +129,11 @@ impl<T> Index<Parity> for LatticeOf<T> {
 }
 
 /* Lattice of neighborhood indices */
-pub struct Neighborhood {
-    grid: LatticeOf<[Option<usize>; 4]>,
+pub struct Neighborhood<'a> {
+    grid: LatticeOf<'a, [Option<usize>; 4]>,
 }
-impl Neighborhood {
-    pub fn new(lat: Lattice) -> Self {
+impl<'a> Neighborhood<'a> {
+    pub fn new(lat: &'a Lattice) -> Self {
         let grid = LatticeOf::new(lat, |parity, index| {
             let (x, y) = lat.point_at(parity, index);
             let neighbor = |dir| {
