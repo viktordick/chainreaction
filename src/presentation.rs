@@ -5,16 +5,22 @@
  * A piece has a position, stored as floating point coordinate within the lattice (distance between
  * two cells is 1.0).
  */
+use euclid::Vector2D;
 use array_macro::array;
 
-use crate::lattice::{Direction, Parity, Lattice, LatticeOf, Neighborhood};
-use crate::game::{Cell, PlayerIdx, MovementEvent, Game};
+use crate::lattice::{Parity, Lattice, LatticeOf, Neighborhood};
+use crate::game::{PlayerIdx, GameEvent};
 
-#[derive(Debug, Copy, Clone, Default)]
-struct Pos {
-    x: f32,
-    y: f32,
-}
+struct GridUnit;
+type Pos = Vector2D<f32, GridUnit>;
+
+// Same order as lattice::Direction
+const DISPLACEMENT: [Pos; 4] = [
+    Vector2D::new(1.0, 0.0),
+    Vector2D::new(0.0, -1.0),
+    Vector2D::new(-1.0, 0.0),
+    Vector2D::new(0.0, 1.0),
+];
 
 #[derive(Debug, Copy, Clone, Default)]
 struct Piece {
@@ -23,6 +29,12 @@ struct Piece {
     // pieces in it change it at the end.
     owner: PlayerIdx,
     pos: Pos,
+}
+impl Piece {
+    fn step(&mut self, target: Pos, remaining_steps: u32) {
+        let rem = remaining_steps as f32;
+        self.pos = target + ((self.pos - target) * rem) / (rem + 1.0);
+    }
 }
 
 // One direction in a cell - can hold up to two Pieces
@@ -37,17 +49,20 @@ struct Slot {
 
 struct VisualCell {
     num_slots: usize,
+    center: Pos,
     slots: [Option<Slot>; 4],
 }
 impl VisualCell {
-    fn new(nb: &Neighborhood, parity: Parity, index: usize) -> Self {
-        let mut slots = array![dir => None; 4];
+    fn new(lat: Lattice, nb: &Neighborhood, parity: Parity, index: usize) -> Self {
+        let mut slots = array![_dir => None; 4];
         let mut num_slots = 0;
+        let (x, y) = lat.point_at(parity, index);
+        let center = Pos::new(x as f32 + 0.5, y as f32 + 0.5);
         for (dir, _) in nb.iter(parity, index) {
             slots[dir.index()] = Some(Slot::default());
             num_slots += 1;
         }
-        Self {num_slots, slots}
+        Self {num_slots, center, slots}
     }
     fn num_pieces(&self) -> usize {
         self.slots.iter()
@@ -58,12 +73,16 @@ impl VisualCell {
             })
         .sum()
     }
+
+    fn is_full(&self) -> bool {
+        self.num_pieces() >= self.num_slots
+    }
     /* After a full sweep with movements, call this to balance slots.
     */
     fn balance(&mut self) {
         let priority = [0, 1, 3, 2];
 
-        if self.num_pieces() < self.num_slots {
+        if !self.is_full() {
             // Move pieces from pending to preferred.
             for rotation in priority {
                 for dstdir in 0..4 {
@@ -125,42 +144,72 @@ impl VisualCell {
             }
         }
     }
+
+    fn step(&mut self, remaining_steps: u32) {
+        for (direction, slot) in self.slots.iter_mut().enumerate() {
+            let target = self.center + DISPLACEMENT[direction] * 0.25;
+            if let Some(slot) = slot {
+                slot.preferred.iter_mut()
+                    .chain(slot.pending.iter_mut())
+                    .for_each(|piece| piece.step(target, remaining_steps));
+            }
+        }
+    }
 }
 
-struct VisualGrid {
-    slots: LatticeOf<VisualCell>,
+enum VisualGridState {
+    Idle,
+    Animating(u32),  // remaining steps
+}
+
+pub struct VisualGrid {
+    cells: LatticeOf<VisualCell>,
+    state: VisualGridState,
 }
 
 impl VisualGrid {
-    fn new(lat: Lattice, nb: &Neighborhood) -> Self {
-        let slots = LatticeOf::new(lat, |parity, index| {
-            VisualCell::new(&nb, parity, index)
+    pub fn new(lat: Lattice, nb: &Neighborhood) -> Self {
+        let cells = LatticeOf::new(lat, |parity, index| {
+            VisualCell::new(lat, &nb, parity, index)
         });
-        Self { slots }
+        Self { cells , state: VisualGridState::Idle }
     }
 
-    /* As reaction to a movement operation, move a piece from the source (from the given direction,
-     * preferably from the pending slot and falling back to the preferred) to the destination (always into
-     * the pending slot, which is expected to be free).
-     * The sorting into the preferred slot happens in `balance`.
-     */
-    fn on_move(&mut self, parity: Parity, event: MovementEvent) {
-        let dir = event.dir;
-        let (src, dst) = self.slots.split_mut(parity);
+    pub fn handle_event(&mut self, event: GameEvent) {
+        match event {
+            GameEvent::PieceAdded{..} => {
 
-        let srcslot = src[event.src].slots[dir.index()]
-            .as_mut()
-            .expect("invalid srcdir");
+            },
+            GameEvent::PieceMoved{parity, src: srcidx, dst: dstidx, dir} => {
+                /* As reaction to a movement operation, move a piece from the source (from the given
+                 * direction, preferably from the pending slot and falling back to the preferred) to
+                 * the destination (always into the pending slot, which is expected to be free). The
+                 * sorting into the preferred slot happens in `balance`.
+                 */
+                let (src, dst) = self.cells.split_mut(parity);
 
-        let piece = srcslot.pending.take()
-            .or_else(|| srcslot.preferred.take())
-            .expect("no piece to move");
+                let srcslot = src[srcidx].slots[dir.index()]
+                    .as_mut()
+                    .expect("invalid srcdir");
 
-        let dstslot = dst[event.dst].slots[(-dir).index()]
-            .as_mut()
-            .expect("invalid dstdir");
+                let piece = srcslot.pending.take()
+                    .or_else(|| srcslot.preferred.take())
+                    .expect("no piece to move");
 
-        assert!(dstslot.pending.is_none(), "expected pending slot to be empty");
-        dstslot.pending = Some(piece);
+                let dstslot = dst[dstidx].slots[(-dir).index()]
+                    .as_mut()
+                    .expect("invalid dstdir");
+
+                assert!(dstslot.pending.is_none(), "expected pending slot to be empty");
+                dstslot.pending = Some(piece);
+            },
+        }
+    }
+
+    /* Balance all cells of the given parity */
+    fn balance(&mut self, parity: Parity) {
+        for cell in self.cells[parity].iter_mut() {
+            cell.balance();
+        }
     }
 }

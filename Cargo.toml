@@ -8,6 +8,7 @@ edition = "2021"
 [dependencies]
 # num-complex = "0.4.0"
 array-macro = "2.1.5"
+euclid = "0.22.14"
 
 # [dependencies.sdl2]
 # version = "0.35.2"

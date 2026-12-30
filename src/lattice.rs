@@ -3,7 +3,7 @@
  * mutable references for next-neighbor interactions.
  */
 
-use std::ops::{Not, Index, Neg};
+use std::ops::{Not, Index, IndexMut, Neg};
 use array_macro::array;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -88,12 +88,9 @@ impl Lattice {
         }
         (x, y)
     }
-    pub fn width(&self) -> usize { self.width }
-    pub fn height(&self) -> usize { self.height }
 }
 
 pub struct LatticeOf<T> {
-    lat: Lattice,
     even: Vec<T>,
     odd: Vec<T>,
 }
@@ -113,7 +110,6 @@ impl<T> LatticeOf<T> {
             elems
         };
         LatticeOf::<T> {
-            lat: lat,
             even: create_lat(Parity::Even),
             odd: create_lat(Parity::Odd),
         }
@@ -131,6 +127,14 @@ impl<T> Index<Parity> for LatticeOf<T> {
         match parity {
             Parity::Even => &self.even,
             Parity::Odd => &self.odd,
+        }
+    }
+}
+impl<T> IndexMut<Parity> for LatticeOf<T> {
+    fn index_mut(&mut self, parity: Parity) -> &mut Self::Output {
+        match parity {
+            Parity::Even => &mut self.even,
+            Parity::Odd => &mut self.odd,
         }
     }
 }
@@ -156,10 +160,6 @@ impl Neighborhood {
             array![dir => neighbor(dir); 4]
         });
         Neighborhood{ grid: grid }
-    }
-    /* Get index of neighbor */
-    pub fn index(&self, parity: Parity, index: usize, dir: Direction) -> Option<usize> {
-        self.grid[parity][index][dir as usize]
     }
     /* For a given lattice point, iterate over its neighbors */
     pub fn iter(&self, parity: Parity, index: usize) -> impl Iterator<Item = (Direction, usize)> + '_ {
