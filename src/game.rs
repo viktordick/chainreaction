@@ -2,7 +2,7 @@
 
 use crate::lattice::{Direction, Parity, Lattice, Neighborhood, LatticeOf};
 
-pub type Owner = usize;  // Index in player vector
+pub type PlayerIdx = usize;  // Index in player vector
 
 #[derive(Default)]
 pub struct Player {
@@ -11,7 +11,7 @@ pub struct Player {
 }
 
 pub struct Cell {
-    owner: Option<Owner>,
+    owner: Option<PlayerIdx>,
     count: usize,
     size: usize,
 }
@@ -21,7 +21,7 @@ impl Cell {
 }
 
 #[derive(Debug, PartialEq)]
-pub enum BoardState {
+pub enum GameState {
     Idle,
     Full(Parity),
 }
@@ -33,13 +33,16 @@ pub struct MovementEvent {
     pub dir: Direction,
 }
 
-pub struct Game<'a> {
-    lat: &'a Lattice,
-    nb: &'a Neighborhood<'a>,
-    cells: LatticeOf<'a, Cell>,
+pub struct Game {
+    lat: Lattice,
+    nb: Neighborhood,
+    cells: LatticeOf<Cell>,
+    players: Vec<Player>,
+    cur_player: PlayerIdx,
 }
-impl<'a> Game<'a> {
-    pub fn new(lat: &'a Lattice, nb: &'a Neighborhood) -> Self {
+impl Game {
+    pub fn new(lat: Lattice, num_players: usize) -> Self {
+        let nb = Neighborhood::new(lat);
         let cells = LatticeOf::new(lat, |parity, index| {
             Cell {
                 owner: None,
@@ -47,32 +50,45 @@ impl<'a> Game<'a> {
                 size: nb.iter(parity, index).map(|_| 1).sum(),
             }
         });
-        Self { lat, nb, cells }
+        let mut players = Vec::with_capacity(num_players);
+        players.resize_with(num_players, Player::default);
+        Self { lat, nb, cells, players, cur_player: 0}
     }
 
-    /* Add a marble to one cell. */
-    pub fn add(&mut self, x: usize, y: usize, owner: Owner) -> Result<BoardState, ()> {
+    pub fn nb(&self) -> &Neighborhood { &self.nb }
+    pub fn cur_player(&self) -> PlayerIdx { self.cur_player }
+    fn set_next_player(&mut self) {
+        while true {
+            self.cur_player = (self.cur_player + 1) % self.players.len();
+            if !self.players[self.cur_player].lost { break };
+        }
+    }
+
+    /* Add a piece to one cell. */
+    pub fn add(&mut self, x: usize, y: usize) -> Result<GameState, ()> {
         let (parity, idx) = self.lat.index_of(x, y);
         let (src, dst) = self.cells.split_mut(parity);
         let cell = &mut src[idx];
         if let Some(orig_owner) = cell.owner {
-            if orig_owner != owner {
+            if orig_owner != self.cur_player {
                 return Err(());
             }
         }
-        cell.owner = Some(owner);
+        self.players[self.cur_player].started = true;
+        cell.owner = Some(self.cur_player);
         cell.count += 1;
         if cell.count >= cell.size {
-            Ok(BoardState::Full(parity))
+            Ok(GameState::Full(parity))
         } else {
-            Ok(BoardState::Idle)
+            self.set_next_player();
+            Ok(GameState::Idle)
         }
     }
 
     /* Scan any possibly full cells and spread them to neighboring cells.
      * For every movement event, the callback is called.
      * */
-    pub fn sweep<F>(&mut self, parity: Parity, mut on_move: F) -> BoardState
+    pub fn sweep<F>(&mut self, parity: Parity, mut on_move: F) -> GameState
         where F: FnMut(MovementEvent)
     {
         let mut full = false; // If any neighbor became full
@@ -94,13 +110,26 @@ impl<'a> Game<'a> {
                 }
             }
         }
+        // Check every player: Assume they lost if they started, but if you find at least one cell
+        // belonging to the player, they are still kicking
+        for (idx, player) in self.players.iter_mut().enumerate() {
+            player.lost = player.started;
+        }
+        for lat in [src, dst] {
+            for cell in lat {
+                if let Some(owner) = cell.owner {
+                    self.players[owner].lost = false;
+                }
+            }
+        }
         if full {
-            BoardState::Full(!parity)
+            GameState::Full(!parity)
         } else {
-            BoardState::Idle
+            self.set_next_player();
+            GameState::Idle
         }
     }
-    pub fn sweep_silent(&mut self, parity: Parity) -> BoardState {
+    pub fn sweep_silent(&mut self, parity: Parity) -> GameState {
         self.sweep(parity, |_| {})
     }
 }
@@ -110,37 +139,51 @@ impl<'a> Game<'a> {
 
 #[test]
 fn test_game() {
+    use GameState::*;
+    use Parity::*;
     let lat = Lattice::new(3, 3);
-    let nb = Neighborhood::new(&lat);
-    let mut game = Game::new(&lat, &nb);
+    let mut game = Game::new(lat, 2);
     fn collect<T>(game: &Game, observer: impl Fn(&Cell) -> T) -> Vec<Vec<T>> {
-        [Parity::Even, Parity::Odd].iter().map(|p| {
+        [Even, Odd].iter().map(|p| {
             game.cells[*p].iter().map(&observer).collect()
         }).collect()
     }
     let count = |game: &Game| collect(&game, |c: &Cell| c.count);
     let size = |game: &Game| collect(&game, |c: &Cell| c.size);
 
-    assert_eq!(game.cells[Parity::Even].len(), 5);
-    assert_eq!(game.cells[Parity::Odd].len(), 4);
+    assert_eq!(game.cells[Even].len(), 5);
+    assert_eq!(game.cells[Odd].len(), 4);
     assert_eq!(size(&game), [vec![2, 2, 4, 2, 2], vec![3, 3, 3, 3]]);
-    // Add two marbles from player 1 to top-left corner
-    assert_eq!(game.add(0, 0, 1), Ok(BoardState::Idle));
-    assert_eq!(game.add(0, 0, 2), Err(()));
-    assert_eq!(game.add(0, 0, 1), Ok(BoardState::Full(Parity::Even)));
-    assert_eq!(game.sweep_silent(Parity::Even), BoardState::Idle);
-    assert_eq!(game.cells[Parity::Even][0].count, 0);
-    assert_eq!(game.cells[Parity::Odd][0].count, 1);
-    // Now add 4 marbles from player 2 there.
-    for i in 0..3 {
-        if let Ok(BoardState::Full(parity)) = game.add(0, 0, 2) {
-            assert_eq!(game.sweep_silent(parity), BoardState::Idle);
-        }
-    }
-    assert_eq!(game.add(0, 0, 2), Ok(BoardState::Full(Parity::Even)));
-    assert_eq!(count(&game), [vec![2, 0, 0, 0, 0], vec![2, 2, 0, 0]]);
-    game.sweep_silent(Parity::Even);
-    assert_eq!(count(&game), [vec![0, 0, 0, 0, 0], vec![3, 3, 0, 0]]);
-    game.sweep_silent(Parity::Odd);
-    assert_eq!(count(&game), [vec![2, 1, 2, 1, 0], vec![0, 0, 0, 0]]);
+
+    // Add two pieces from player 1 to top-left corner and one from player 2 to top right
+    assert_eq!(game.add(0, 0), Ok(Idle));  // x - -
+    assert_eq!(count(&game), [vec![1, 0, 0, 0, 0], vec![0, 0, 0, 0]]);
+    assert_eq!(game.add(0, 0), Err(()));  // belongs to the other player!
+    assert_eq!(count(&game), [vec![1, 0, 0, 0, 0], vec![0, 0, 0, 0]]);
+    assert_eq!(game.add(2, 0), Ok(Idle)); // x - o
+    assert_eq!(count(&game), [vec![1, 1, 0, 0, 0], vec![0, 0, 0, 0]]);
+    assert_eq!(game.add(0, 0), Ok(Full(Even))); // 2x - o
+    assert_eq!(count(&game), [vec![2, 1, 0, 0, 0], vec![0, 0, 0, 0]]);
+    assert_eq!(game.sweep_silent(Even), Idle); // - x o | x - -
+    assert_eq!(game.cells[Even][0].count, 0);
+    assert_eq!(game.cells[Odd][0].count, 1);
+    assert_eq!(count(&game), [vec![0, 1, 0, 0, 0], vec![1, 1, 0, 0]]);
+    // Continue placing pieces to these two fields
+    assert_eq!(game.add(2, 0), Ok(Full(Even))); // - x 2o | x - -
+    assert_eq!(game.sweep_silent(Even), Idle); // - 2o - | x - o
+    assert_eq!(game.add(0, 0), Ok(Idle)); // x 2o - | x - o
+    assert_eq!(game.add(2, 0), Ok(Idle)); // x 2o o | x - o
+    assert_eq!(count(&game), [vec![1, 1, 0, 0, 0], vec![2, 1, 1, 0]]);
+    assert_eq!(game.add(0, 0), Ok(Full(Even))); // 2x 2o o | x - o
+    assert_eq!(game.sweep_silent(Even), Full(Odd)); // - 3x o | 2x - o
+    assert_eq!(count(&game), [vec![0, 1, 0, 0, 0], vec![3, 2, 1, 0]]);
+    assert_eq!(game.sweep_silent(Odd), Full(Even)); // x - 2x | 2x x o
+    assert_eq!(count(&game), [vec![1, 2, 1, 0, 0], vec![0, 2, 1, 0]]);
+    assert_eq!(game.sweep_silent(Even), Idle); // x x - | 2x x 2x
+    assert_eq!(count(&game), [vec![1, 0, 1, 0, 0], vec![1, 2, 2, 0]]);
+    assert_eq!(
+        collect(&game, |c: &Cell| c.owner),
+        [vec![Some(0), None, Some(0), None, None], vec![Some(0), Some(0), Some(0), None]]
+    );
+    assert_eq!(game.players[1].lost, true);
 }

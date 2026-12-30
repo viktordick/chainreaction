@@ -8,7 +8,7 @@
 use array_macro::array;
 
 use crate::lattice::{Direction, Parity, Lattice, LatticeOf, Neighborhood};
-use crate::game::{Cell, Owner, MovementEvent};
+use crate::game::{Cell, PlayerIdx, MovementEvent, Game};
 
 #[derive(Debug, Copy, Clone, Default)]
 struct Pos {
@@ -21,7 +21,7 @@ struct Piece {
     // Determines the color that the piece should be drawn in. Can temporarily be different from
     // the color of the cell - a cell changes owner at the start of a movement, but the existing
     // pieces in it change it at the end.
-    owner: Owner,
+    owner: PlayerIdx,
     pos: Pos,
 }
 
@@ -36,22 +36,34 @@ struct Slot {
 }
 
 struct VisualCell {
+    num_slots: usize,
     slots: [Option<Slot>; 4],
 }
 impl VisualCell {
     fn new(nb: &Neighborhood, parity: Parity, index: usize) -> Self {
         let mut slots = array![dir => None; 4];
+        let mut num_slots = 0;
         for (dir, _) in nb.iter(parity, index) {
             slots[dir.index()] = Some(Slot::default());
+            num_slots += 1;
         }
-        Self {slots}
+        Self {num_slots, slots}
+    }
+    fn num_pieces(&self) -> usize {
+        self.slots.iter()
+            .flatten()
+            .map(|slot| {
+                usize::from(slot.preferred.is_some())
+                    + usize::from(slot.pending.is_some())
+            })
+        .sum()
     }
     /* After a full sweep with movements, call this to balance slots.
     */
-    fn balance(&mut self, cell: &Cell) {
+    fn balance(&mut self) {
         let priority = [0, 1, 3, 2];
 
-        if cell.count() < cell.size() {
+        if self.num_pieces() < self.num_slots {
             // Move pieces from pending to preferred.
             for rotation in priority {
                 for dstdir in 0..4 {
@@ -115,17 +127,16 @@ impl VisualCell {
     }
 }
 
-struct Slots<'a> {
-    nb: &'a Neighborhood<'a>,
-    slots: LatticeOf<'a, VisualCell>,
+struct VisualGrid {
+    slots: LatticeOf<VisualCell>,
 }
 
-impl<'a> Slots<'a> {
-    fn new(lat: &'a Lattice, nb: &'a Neighborhood) -> Self {
-        let slots = LatticeOf::new(&lat, |parity, index| {
+impl VisualGrid {
+    fn new(lat: Lattice, nb: &Neighborhood) -> Self {
+        let slots = LatticeOf::new(lat, |parity, index| {
             VisualCell::new(&nb, parity, index)
         });
-        Self { nb, slots }
+        Self { slots }
     }
 
     /* As reaction to a movement operation, move a piece from the source (from the given direction,

@@ -92,13 +92,13 @@ impl Lattice {
     pub fn height(&self) -> usize { self.height }
 }
 
-pub struct LatticeOf<'a, T> {
-    lat: &'a Lattice,
+pub struct LatticeOf<T> {
+    lat: Lattice,
     even: Vec<T>,
     odd: Vec<T>,
 }
-impl<'a, T> LatticeOf<'a, T> {
-    pub fn new<F>(lat: &'a Lattice, populate: F) -> Self 
+impl<T> LatticeOf<T> {
+    pub fn new<F>(lat: Lattice, populate: F) -> Self
         where F: Fn(Parity, usize) -> T
     {
         let create_lat = |parity| {
@@ -112,7 +112,7 @@ impl<'a, T> LatticeOf<'a, T> {
             }
             elems
         };
-        LatticeOf::<'a, T> {
+        LatticeOf::<T> {
             lat: lat,
             even: create_lat(Parity::Even),
             odd: create_lat(Parity::Odd),
@@ -125,7 +125,7 @@ impl<'a, T> LatticeOf<'a, T> {
         }
     }
 }
-impl<'a, T> Index<Parity> for LatticeOf<'a, T> {
+impl<T> Index<Parity> for LatticeOf<T> {
     type Output = Vec<T>;
     fn index(&self, parity: Parity) -> &Self::Output {
         match parity {
@@ -136,11 +136,11 @@ impl<'a, T> Index<Parity> for LatticeOf<'a, T> {
 }
 
 /* Lattice of neighborhood indices */
-pub struct Neighborhood<'a> {
-    grid: LatticeOf<'a, [Option<usize>; 4]>,
+pub struct Neighborhood {
+    grid: LatticeOf<[Option<usize>; 4]>,
 }
-impl<'a> Neighborhood<'a> {
-    pub fn new(lat: &'a Lattice) -> Self {
+impl Neighborhood {
+    pub fn new(lat: Lattice) -> Self {
         let grid = LatticeOf::new(lat, |parity, index| {
             let (x, y) = lat.point_at(parity, index);
             let neighbor = |dir| {
@@ -177,7 +177,7 @@ impl<'a> Neighborhood<'a> {
 #[test]
 fn construction_3x3() {
     // Check that a 3x3 lattice has 5 even and 4 odd points
-    let lattice = LatticeOf::<()>::new(&Lattice{width: 3, height: 3}, |_, _| ());
+    let lattice = LatticeOf::<()>::new(Lattice{width: 3, height: 3}, |_, _| ());
 
     assert_eq!(lattice.even.len(), 5);
     assert_eq!(lattice.odd.len(), 4);
@@ -209,7 +209,7 @@ fn neighbors_have_correct_directions() {
     for width in 1..10 {
         for height in 1..10 {
             let lat = Lattice{width, height};
-            let nb = Neighborhood::new(&lat);
+            let nb = Neighborhood::new(lat);
             let mut indices = Vec::new();
             for x in 0..height {
                 let mut cols = Vec::new();

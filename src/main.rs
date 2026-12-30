@@ -1,8 +1,13 @@
 mod lattice;
 mod game;
-mod slots;
+mod presentation;
+
+use crate::lattice::{Lattice, Neighborhood};
+use crate::game::{Game, Player};
+
 
 pub fn main() -> Result<(), String> {
+
     /*
     let sdl_context = sdl2::init()?;
     let video_subsystem = sdl_context.video()?;
