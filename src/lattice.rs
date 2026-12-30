@@ -177,7 +177,7 @@ impl<'a> Neighborhood<'a> {
 #[test]
 fn construction_3x3() {
     // Check that a 3x3 lattice has 5 even and 4 odd points
-    let lattice = LatticeOf::<()>::new(Lattice{width: 3, height: 3}, |_, _| ());
+    let lattice = LatticeOf::<()>::new(&Lattice{width: 3, height: 3}, |_, _| ());
 
     assert_eq!(lattice.even.len(), 5);
     assert_eq!(lattice.odd.len(), 4);
@@ -209,7 +209,7 @@ fn neighbors_have_correct_directions() {
     for width in 1..10 {
         for height in 1..10 {
             let lat = Lattice{width, height};
-            let nb = Neighborhood::new(lat);
+            let nb = Neighborhood::new(&lat);
             let mut indices = Vec::new();
             for x in 0..height {
                 let mut cols = Vec::new();

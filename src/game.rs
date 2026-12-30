@@ -2,7 +2,13 @@
 
 use crate::lattice::{Direction, Parity, Lattice, Neighborhood, LatticeOf};
 
-pub type Owner = usize;
+pub type Owner = usize;  // Index in player vector
+
+#[derive(Default)]
+pub struct Player {
+    started: bool,
+    lost: bool,
+}
 
 pub struct Cell {
     owner: Option<Owner>,
@@ -27,12 +33,12 @@ pub struct MovementEvent {
     pub dir: Direction,
 }
 
-pub struct Board<'a> {
+pub struct Game<'a> {
     lat: &'a Lattice,
     nb: &'a Neighborhood<'a>,
     cells: LatticeOf<'a, Cell>,
 }
-impl<'a> Board<'a> {
+impl<'a> Game<'a> {
     pub fn new(lat: &'a Lattice, nb: &'a Neighborhood) -> Self {
         let cells = LatticeOf::new(lat, |parity, index| {
             Cell {
@@ -103,34 +109,38 @@ impl<'a> Board<'a> {
 // ------ TESTS -----
 
 #[test]
-fn test_board() {
+fn test_game() {
     let lat = Lattice::new(3, 3);
-    let mut board = Board::new(lat);
-    fn collect<T>(board: &Board, observer: impl Fn(&Cell) -> T) -> Vec<Vec<T>> {
+    let nb = Neighborhood::new(&lat);
+    let mut game = Game::new(&lat, &nb);
+    fn collect<T>(game: &Game, observer: impl Fn(&Cell) -> T) -> Vec<Vec<T>> {
         [Parity::Even, Parity::Odd].iter().map(|p| {
-            board.cells[*p].iter().map(&observer).collect()
+            game.cells[*p].iter().map(&observer).collect()
         }).collect()
     }
-    assert_eq!(board.cells[Parity::Even].len(), 5);
-    assert_eq!(board.cells[Parity::Odd].len(), 4);
-    assert_eq!(collect(&board, |c: &Cell| c.size), [vec![2, 2, 4, 2, 2], vec![3, 3, 3, 3]]);
+    let count = |game: &Game| collect(&game, |c: &Cell| c.count);
+    let size = |game: &Game| collect(&game, |c: &Cell| c.size);
+
+    assert_eq!(game.cells[Parity::Even].len(), 5);
+    assert_eq!(game.cells[Parity::Odd].len(), 4);
+    assert_eq!(size(&game), [vec![2, 2, 4, 2, 2], vec![3, 3, 3, 3]]);
     // Add two marbles from player 1 to top-left corner
-    assert_eq!(board.add(0, 0, 1), Ok(BoardState::Idle));
-    assert_eq!(board.add(0, 0, 2), Err(()));
-    assert_eq!(board.add(0, 0, 1), Ok(BoardState::Full(Parity::Even)));
-    assert_eq!(board.sweep_silent(Parity::Even), BoardState::Idle);
-    assert_eq!(board.cells[Parity::Even][0].count, 0);
-    assert_eq!(board.cells[Parity::Odd][0].count, 1);
+    assert_eq!(game.add(0, 0, 1), Ok(BoardState::Idle));
+    assert_eq!(game.add(0, 0, 2), Err(()));
+    assert_eq!(game.add(0, 0, 1), Ok(BoardState::Full(Parity::Even)));
+    assert_eq!(game.sweep_silent(Parity::Even), BoardState::Idle);
+    assert_eq!(game.cells[Parity::Even][0].count, 0);
+    assert_eq!(game.cells[Parity::Odd][0].count, 1);
     // Now add 4 marbles from player 2 there.
     for i in 0..3 {
-        if let Ok(BoardState::Full(parity)) = board.add(0, 0, 2) {
-            assert_eq!(board.sweep_silent(parity), BoardState::Idle);
+        if let Ok(BoardState::Full(parity)) = game.add(0, 0, 2) {
+            assert_eq!(game.sweep_silent(parity), BoardState::Idle);
         }
     }
-    assert_eq!(board.add(0, 0, 2), Ok(BoardState::Full(Parity::Even)));
-    assert_eq!(collect(&board, |c: &Cell| c.count), [vec![2, 0, 0, 0, 0], vec![2, 2, 0, 0]]);
-    board.sweep_silent(Parity::Even);
-    assert_eq!(collect(&board, |c: &Cell| c.count), [vec![0, 0, 0, 0, 0], vec![3, 3, 0, 0]]);
-    board.sweep_silent(Parity::Odd);
-    assert_eq!(collect(&board, |c: &Cell| c.count), [vec![2, 1, 2, 1, 0], vec![0, 0, 0, 0]]);
+    assert_eq!(game.add(0, 0, 2), Ok(BoardState::Full(Parity::Even)));
+    assert_eq!(count(&game), [vec![2, 0, 0, 0, 0], vec![2, 2, 0, 0]]);
+    game.sweep_silent(Parity::Even);
+    assert_eq!(count(&game), [vec![0, 0, 0, 0, 0], vec![3, 3, 0, 0]]);
+    game.sweep_silent(Parity::Odd);
+    assert_eq!(count(&game), [vec![2, 1, 2, 1, 0], vec![0, 0, 0, 0]]);
 }
