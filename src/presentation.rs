@@ -150,7 +150,7 @@ impl VisualCell {
     fn disp(center: Pos, dir: Direction) -> Pos {
         center + DISPLACEMENT[dir as usize] * 0.25
     }
-    pub fn pos(&self, dir: Direction) -> Pos { Self::disp(self.center, dir) }
+    fn pos(&self, dir: Direction) -> Pos { Self::disp(self.center, dir) }
 
     fn step(&mut self, remaining_steps: u32) {
         let center = self.center;

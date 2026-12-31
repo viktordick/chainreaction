@@ -101,8 +101,8 @@ impl<'a> TextureSet<'a> {
                             for (dir, _) in nb.iter(parity, index) {
                                 let pos = grid.pos(parity, index, dir);
 
-                                let cx = pos.x as i16;
-                                let cy = pos.y as i16;
+                                let cx = (pos.x * 100.0) as i16;
+                                let cy = (pos.y * 100.0) as i16;
                                 gradient(&canvas, 15, cx, cy, Color::RGB(255, 255, 255))?;
                             }
                         }

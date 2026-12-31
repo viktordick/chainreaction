@@ -23,15 +23,20 @@ impl Application {
         let renderer = Renderer::new(lat, &game.nb(), &grid)?;
         Ok(Self { game, grid, renderer })
     }
-    fn run(&mut self) {
+    fn run(&mut self) -> Result<(), String> {
         let handle = |event| self.grid.handle_event(event);
         self.game.add(0, 0, handle);
+        loop {
+            self.renderer.step(&self.game, &self.grid)?;
+        }
+        Ok(())
     }
 }
 
 pub fn main() -> Result<(), String> {
  
-    // run_game(&video_subsystem, &mut event_pump, &mut game)?;
+    let mut app = Application::new(5, 5)?;
+    app.run();
 
     Ok(())
 }
