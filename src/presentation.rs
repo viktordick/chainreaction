@@ -288,6 +288,13 @@ impl VisualGrid {
         };
     }
 
+    pub fn is_animating(&self) -> bool {
+        match self.state {
+            VisualGridState::Idle => false,
+            _ => true,
+        }
+    }
+
     pub fn pieces(&self) -> impl Iterator<Item = &Piece> + '_ {
         [Parity::Even, Parity::Odd]
             .iter()

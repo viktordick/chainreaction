@@ -1,12 +1,14 @@
+use std::time::Duration;
+
 mod lattice;
 mod game;
 mod presentation;
 mod render_sdl2;
 
 use crate::lattice::Lattice;
-use crate::game::Game;
+use crate::game::{Game, GameState};
 use crate::presentation::VisualGrid;
-use crate::render_sdl2::Renderer;
+use crate::render_sdl2::{Renderer, WindowEvent};
 
 
 struct Application {
@@ -24,22 +26,35 @@ impl Application {
         Ok(Self { game, grid, renderer })
     }
     fn run(&mut self) -> Result<(), String> {
-        self.game.add(0, 0, |event| self.grid.handle_event(event));
-        self.game.add(0, 1, |event| self.grid.handle_event(event));
-        self.game.add(0, 0, |event| self.grid.handle_event(event));
-        self.game.sweep(|event| self.grid.handle_event(event));
+        let mut animating = false;
         loop {
-            self.grid.step();
+            for event in self.renderer.poll_events() {
+                let _ = match event {
+                    WindowEvent::Quit => return Ok(()),
+                    WindowEvent::Click(x, y) => {
+                        self.game.add(x, y, |event| self.grid.handle_event(event))
+                    }
+                };
+            }
+            if animating {
+                self.grid.step();
+                animating = self.grid.is_animating();
+            } else {
+                if let GameState::Full(..) = self.game.state() {
+                    animating = true;
+                    self.game.sweep(|event| self.grid.handle_event(event));
+                }
+            }
             self.renderer.step(&self.game, &self.grid)?;
+            std::thread::sleep(Duration::new(0, 1_000_000_000u32 / 60));
         }
-        Ok(())
     }
 }
 
 pub fn main() -> Result<(), String> {
  
     let mut app = Application::new(5, 5)?;
-    app.run();
+    app.run()?;
 
     Ok(())
 }

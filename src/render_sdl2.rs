@@ -1,12 +1,9 @@
 use std::str;
-use std::time::Duration;
 
 use self_cell::self_cell;
 
 use sdl2::{
-    Sdl,
     EventPump,
-    VideoSubsystem,
     event::Event,
     keyboard::Keycode,
     video::{Window,WindowContext},
@@ -56,7 +53,7 @@ struct TextureSet<'a> {
     pieces: Vec<Texture<'a>>,
     active_marker: Texture<'a>,
     dead_marker: Texture<'a>,
-    selected: Texture<'a>,
+    // selected: Texture<'a>,
 }
 
 impl<'a> TextureSet<'a> {
@@ -67,7 +64,7 @@ impl<'a> TextureSet<'a> {
         grid: &VisualGrid,
         player_colors: Vec<Color>,
     ) -> Result<Self, String> {
-        let black = Color::RGB(0, 0, 0);
+        let black = Color::RGB(250, 250, 250);
         let width = lat.width();
         let height = lat.height();
         let mut pieces = Vec::with_capacity(player_colors.len());
@@ -129,6 +126,7 @@ impl<'a> TextureSet<'a> {
                     Ok(())
                 }
             )?,
+            /*
             selected: create_texture(
                 &creator, 100, 100, |canvas| {
                     canvas.thick_line(1, 1, 100, 1, 2, black)?;
@@ -138,6 +136,7 @@ impl<'a> TextureSet<'a> {
                     Ok(())
                 }
             )?,
+            */
         })
     }
 }
@@ -152,13 +151,16 @@ self_cell!(
     }
 );
 
+pub enum WindowEvent {
+    Quit,
+    Click(usize, usize),
+}
+
 // SDL systems and pre-rendered textures. This pre-renders all required textures and copies them to
 // the board accordingly.
 pub struct Renderer {
     width: usize,
     height: usize,
-    sdl_context: Sdl,
-    video_subsystem: VideoSubsystem,
     event_pump: EventPump,
     canvas: Canvas<Window>,
     textures: Textures,
@@ -230,8 +232,6 @@ impl Renderer {
         Ok(Renderer{
             width,
             height,
-            sdl_context,
-            video_subsystem,
             event_pump,
             canvas,
             textures,
@@ -277,28 +277,31 @@ impl Renderer {
         Ok(())
     }
 
+    pub fn poll_events(&mut self) -> impl Iterator<Item = WindowEvent> + '_ {
+        self.event_pump.poll_iter().map(|event| {
+            match event {
+                Event::Quit{..} | Event::KeyDown {keycode: Some(Keycode::Escape), ..} => {
+                    Some(WindowEvent::Quit)
+                },
+                Event::MouseButtonDown{x, y, ..} => {
+                    let x = x as usize / 100;
+                    let y = y as usize / 100;
+                    if x < self.width && y < self.height {
+                        Some(WindowEvent::Click(x, y))
+                    } else {
+                        None
+                    }
+                },
+                _ => None
+            }
+        }).flatten()
+    }
+
     pub fn step(&mut self, game: &Game, grid: &VisualGrid) -> Result<(), String> {
         self.canvas.set_draw_color(Color::RGB(90, 90, 90));
         self.canvas.clear();
-        for event in self.event_pump.poll_iter() {
-            match event {
-                Event::Quit {..} |
-                    Event::KeyDown { keycode: Some(Keycode::Escape), .. } => {
-                        return Err("exit".to_string());
-                    },
-                    Event::MouseButtonDown {x, y, .. } => {
-                        let x = x as usize/100;
-                        let y = y as usize/100;
-                        if x < self.width && y < self.height {
-                            // game.click(Point::new(x, y));
-                        }
-                    },
-                    _ => {}
-            }
-        }
         self.update(game, grid)?;
         self.canvas.present();
-        std::thread::sleep(Duration::new(0, 1_000_000_000u32 / 60));
         Ok(())
     }
 }

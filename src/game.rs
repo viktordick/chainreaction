@@ -10,7 +10,6 @@ pub struct Player {
     lost: bool,
 }
 impl Player {
-    pub fn started(&self) -> bool { self.started }
     pub fn lost(&self) -> bool { self.lost }
 }
 
@@ -115,6 +114,7 @@ impl Game {
         trigger(GameEvent::PieceAdded{parity, cell: idx, owner: player, full});
         Ok(self.state)
     }
+    #[cfg(test)]
     pub fn add_silent(&mut self, x: usize, y: usize) -> Result<GameState, ()> {
         self.add(x, y, |_| {})
     }
@@ -166,9 +166,12 @@ impl Game {
         }
         self.state
     }
+    #[cfg(test)]
     pub fn sweep_silent(&mut self) -> GameState {
         self.sweep(|_| {})
     }
+
+    pub fn state(&self) -> GameState { self.state }
 }
 
 
