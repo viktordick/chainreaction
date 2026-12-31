@@ -9,13 +9,13 @@ use crate::presentation::VisualGrid;
 use crate::render_sdl2::Renderer;
 
 
-struct Application<'a> {
+struct Application {
     game: Game,
     grid: VisualGrid,
-    renderer: Renderer<'a>,
+    renderer: Renderer,
 }
 
-impl<'a> Application<'a> {
+impl Application {
     fn new(width: usize, height: usize) -> Result<Self, String> {
         let lat = Lattice::new(width, height);
         let game = Game::new(lat, 2);

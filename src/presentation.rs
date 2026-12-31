@@ -11,7 +11,7 @@ use array_macro::array;
 use crate::lattice::{Direction, Parity, Lattice, LatticeOf, Neighborhood};
 use crate::game::{PlayerIdx, GameEvent};
 
-struct GridUnit;
+pub struct GridUnit;
 type Pos = Vector2D<f32, GridUnit>;
 
 // Same order as lattice::Direction
@@ -23,7 +23,7 @@ const DISPLACEMENT: [Pos; 4] = [
 ];
 
 #[derive(Debug, Copy, Clone, Default)]
-struct Piece {
+pub struct Piece {
     // Determines the color that the piece should be drawn in. Can temporarily be different from
     // the color of the cell - a cell changes owner at the start of a movement, but the existing
     // pieces in it change it at the end.
