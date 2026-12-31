@@ -1,24 +1,27 @@
 mod lattice;
 mod game;
 mod presentation;
-// mod render_sdl2;
+mod render_sdl2;
 
 use crate::lattice::Lattice;
 use crate::game::Game;
 use crate::presentation::VisualGrid;
+use crate::render_sdl2::Renderer;
 
 
-struct Application {
+struct Application<'a> {
     game: Game,
     grid: VisualGrid,
+    renderer: Renderer<'a>,
 }
 
-impl Application {
-    fn new(width: usize, height: usize) -> Self {
+impl<'a> Application<'a> {
+    fn new(width: usize, height: usize) -> Result<Self, String> {
         let lat = Lattice::new(width, height);
         let game = Game::new(lat, 2);
         let grid = VisualGrid::new(lat, &game.nb());
-        Self { game, grid }
+        let renderer = Renderer::new(lat, &game.nb(), &grid)?;
+        Ok(Self { game, grid, renderer })
     }
     fn run(&mut self) {
         let handle = |event| self.grid.handle_event(event);

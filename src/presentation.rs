@@ -8,7 +8,7 @@
 use euclid::Vector2D;
 use array_macro::array;
 
-use crate::lattice::{Parity, Lattice, LatticeOf, Neighborhood};
+use crate::lattice::{Direction, Parity, Lattice, LatticeOf, Neighborhood};
 use crate::game::{PlayerIdx, GameEvent};
 
 struct GridUnit;
@@ -35,6 +35,8 @@ impl Piece {
         let rem = remaining_steps as f32;
         self.pos = target + ((self.pos - target) * rem) / (rem + 1.0);
     }
+    pub fn owner(&self) -> PlayerIdx { self.owner }
+    pub fn pos(&self) -> Pos { self.pos }
 }
 
 // One direction in a cell - can hold up to two Pieces
@@ -47,7 +49,7 @@ struct Slot {
     pending: Option<Piece>,
 }
 
-struct VisualCell {
+pub struct VisualCell {
     num_slots: usize,
     center: Pos,
     slots: [Option<Slot>; 4],
@@ -145,9 +147,15 @@ impl VisualCell {
         }
     }
 
+    fn disp(center: Pos, dir: Direction) -> Pos {
+        center + DISPLACEMENT[dir as usize] * 0.25
+    }
+    pub fn pos(&self, dir: Direction) -> Pos { Self::disp(self.center, dir) }
+
     fn step(&mut self, remaining_steps: u32) {
+        let center = self.center;
         for (direction, slot) in self.slots.iter_mut().enumerate() {
-            let target = self.center + DISPLACEMENT[direction] * 0.25;
+            let target = Self::disp(center, Direction::ALL[direction]);
             if let Some(slot) = slot {
                 slot.preferred.iter_mut()
                     .chain(slot.pending.iter_mut())
@@ -159,7 +167,7 @@ impl VisualCell {
 
 enum VisualGridState {
     Idle,
-    Animating(u32),  // remaining steps
+    Animating(u32, Parity),  // remaining steps
 }
 
 pub struct VisualGrid {
@@ -211,5 +219,34 @@ impl VisualGrid {
         for cell in self.cells[parity].iter_mut() {
             cell.balance();
         }
+    }
+    pub fn pos(&self, parity: Parity, index: usize, dir: Direction) -> Pos {
+        self.cells[parity][index].pos(dir)
+    }
+
+    pub fn step(&mut self) {
+        let (steps, parity) = match self.state {
+            VisualGridState::Idle => { return },
+            VisualGridState::Animating(steps, parity) => { (steps, parity) },
+        };
+        for cell in self.cells[parity].iter_mut() {
+            cell.step(steps);
+        }
+        self.state = if steps == 0 {
+            VisualGridState::Idle
+        } else {
+            VisualGridState::Animating(steps - 1, parity)
+        };
+    }
+
+    pub fn pieces(&self) -> impl Iterator<Item = &Piece> + '_ {
+        [Parity::Even, Parity::Odd]
+            .iter()
+            .flat_map(|&parity| self.cells[parity].iter())
+            .flat_map(|cell| cell.slots.iter())
+            .filter_map(Option::as_ref)
+            .flat_map(|slot| {
+                slot.preferred.iter().chain(slot.pending.iter())
+            })
     }
 }

@@ -21,9 +21,7 @@ impl Direction {
         Self::Left,
         Self::Down,
     ];
-    pub fn index(self) -> usize {
-        self as usize
-    }
+    pub fn index(self) -> usize { self as usize }
 }
 
 impl Neg for Direction {
@@ -66,6 +64,8 @@ impl Lattice {
     pub fn new(width: usize, height: usize) -> Lattice {
         Lattice{ width, height }
     }
+    pub fn width(&self) -> usize { self.width }
+    pub fn height(&self) -> usize { self.height }
     // point -> index
     pub fn index_of(&self, x: usize, y: usize) -> (Parity, usize) {
         // This one is easy, it makes no difference if the width is even.

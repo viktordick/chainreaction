@@ -9,6 +9,10 @@ pub struct Player {
     started: bool,
     lost: bool,
 }
+impl Player {
+    pub fn started(&self) -> bool { self.started }
+    pub fn lost(&self) -> bool { self.lost }
+}
 
 pub struct Cell {
     owner: Option<PlayerIdx>,
@@ -60,6 +64,14 @@ impl Game {
     }
 
     pub fn nb(&self) -> &Neighborhood { &self.nb }
+    pub fn players(&self) -> &Vec<Player> { &self.players }
+
+    pub fn cur_player(&self) -> PlayerIdx {
+        match self.state {
+            GameState::Idle(player) => player,
+            GameState::Full(_, player) => player,
+        }
+    }
 
     fn next_player(&self, idx: usize) -> usize {
         let mut idx = idx;

@@ -1,20 +1,27 @@
 use std::str;
 use std::time::Duration;
 
-use sdl2::EventPump;
-use sdl2::VideoSubsystem;
-use sdl2::event::Event;
-use sdl2::keyboard::Keycode;
-use sdl2::video::{Window,WindowContext};
-use sdl2::render::{Canvas,Texture,TextureCreator};
-use sdl2::surface::Surface;
-use sdl2::rect::Rect;
-use sdl2::pixels::{Color,PixelFormatEnum};
-use sdl2::gfx::primitives::DrawRenderer;
-use sdl2::ttf;
+use sdl2::{
+    Sdl,
+    EventPump,
+    VideoSubsystem,
+    event::Event,
+    keyboard::Keycode,
+    video::{Window,WindowContext},
+    render::{Canvas,Texture,TextureCreator},
+    surface::Surface,
+    rect::Rect,
+    pixels::{Color,PixelFormatEnum},
+    gfx::primitives::DrawRenderer,
+    ttf,
+};
+
+use crate::lattice::{Lattice, Neighborhood};
+use crate::game::Game;
+use crate::presentation::VisualGrid;
 
 // Create a canvas, allow the given CanvasDrawer function to fill it, and convert to a texture.
-pub fn create_texture<CanvasDrawer>(
+fn create_texture<CanvasDrawer>(
     creator: &TextureCreator<WindowContext>,
     width: u32,
     height: u32,
@@ -30,7 +37,7 @@ where CanvasDrawer: Fn(&mut Canvas<Surface>) -> Result<(), String>
         .map_err(|e| e.to_string())?)
 }
 
-pub fn gradient(canvas: &Canvas<Surface>, radius: i16, cx: i16, cy: i16, color: Color) -> Result<(), String> {
+fn gradient(canvas: &Canvas<Surface>, radius: i16, cx: i16, cy: i16, color: Color) -> Result<(), String> {
     let size = 2*radius+1;
     for i in 0..size {
         let mut color = color;
@@ -42,20 +49,25 @@ pub fn gradient(canvas: &Canvas<Surface>, radius: i16, cx: i16, cy: i16, color: 
     Ok(())
 }
 
-// Rendering helper. This pre-renders all required textures and copies them to the board
-// accordingly.
+// SDL systems and pre-rendered textures. This pre-renders all required textures and copies them to
+// the board accordingly.
 pub struct Renderer<'a> {
     width: usize,
     height: usize,
+    sdl_context: Sdl,
+    video_subsystem: VideoSubsystem,
+    event_pump: EventPump,
+    canvas: Canvas<Window>,
+    player_colors: Vec<Color>,
     background: Texture<'a>,
-    marbles: Vec<Texture<'a>>,
+    pieces: Vec<Texture<'a>>,
     active_marker: Texture<'a>,
     dead_marker: Texture<'a>,
     selected: Texture<'a>,
 }
 impl<'a> Renderer<'a> {
 
-    fn add_coords(background: &mut Canvas<Surface>, width: usize, height: usize, cellsize: i32) -> Result<(), String> {
+    fn add_coords(background: &mut Canvas<Surface>, width: usize, height: usize) -> Result<(), String> {
         let fontcontext = ttf::init().map_err(|e| e.to_string())?;
         let font = fontcontext.load_font("/usr/share/fonts/liberation/LiberationMono-Regular.ttf", 18)?;
         let creator = background.texture_creator();
@@ -80,188 +92,179 @@ impl<'a> Renderer<'a> {
             )?;
             Ok(())
         };
-        let cellsize = cellsize as i32;
         for i in 0..width {
-            render(65+i as u8, cellsize * i + cellsize/2, 10)?;
+            render(65+i as u8, 100 * i as i32 + 50, 10)?;
         };
         for i in 0..height {
-            render(49+i as u8, 10, cellsize * i + cellsize/2)?;
+            render(49+i as u8, 10, 100 * i as i32 + 50)?;
         }
         Ok(())
     }
 
-    pub fn new(creator: &'a TextureCreator<WindowContext>, width: usize, height: usize)
+    pub fn new(lat: Lattice, nb: &Neighborhood, grid: &VisualGrid)
         -> Result<Renderer<'a>, String>
     {
-        let black = Color::RGB(0, 0, 0);
+        let width = lat.width();
+        let height = lat.height();
+        let sdl_context = sdl2::init()?;
+        let video_subsystem = sdl_context.video()?;
+        let event_pump = sdl_context.event_pump()?;
+        let mut canvas = video_subsystem
+            .window("Chain reaction", 100 * (width + 1) as u32, 100 * height as u32)
+            .position_centered()
+            .build()
+            .map_err(|e| e.to_string())?
+            .into_canvas()
+            .present_vsync()
+            .accelerated()
+            .build()
+            .map_err(|e| e.to_string())?;
+        canvas.set_logical_size(100*width as u32 + 100, 100*height as u32)
+            .map_err(|e| e.to_string())?;
+        let creator = canvas.texture_creator();
 
-        // Marbles
-        let mut marbles = Vec::with_capacity(game.num_players());
-        for player in game.players() {
-            marbles.push(
-                create_texture(creator, 31, 31, |canvas| {
-                    gradient(&canvas, 15, 15, 15, player.color())?;
+        let black = Color::RGB(0, 0, 0);
+        // Pieces. TODO: dynamic player count with different colors
+        let player_colors = vec![Color::RGB(255, 0, 0), Color::RGB(0, 255, 0)];
+        let mut pieces = Vec::with_capacity(player_colors.len());
+        for color in player_colors {
+            pieces.push(
+                create_texture(&creator, 31, 31, |canvas| {
+                    gradient(&canvas, 15, 15, 15, color)?;
                     Ok(())
                 })?
             );
         }
 
-        let cellsize = 100;
-        let ucellsize = cellsize as u32;
-
         Ok(Renderer{
-            width: width,
-            height: height,
+            width,
+            height,
+            sdl_context,
+            video_subsystem,
+            event_pump,
+            canvas,
+            player_colors,
             background: create_texture(
-                creator, ucellsize*(width+1) as u32, ucellsize*height as u32,
+                &creator, 100*(width+1) as u32, 100*height as u32,
                 |mut canvas| {
                     canvas.set_draw_color(Color::RGB(200, 200, 200));
                     canvas.clear();
-                    Renderer::add_coords(&mut canvas, width, height, cellsize)?;
-                    let cellsize = cellsize as i16;
+                    Renderer::add_coords(&mut canvas, width, height)?;
                     let dimx = width as i16;
                     let dimy = height as i16;
                     for x in 0..=dimx {
-                        canvas.vline(x * cellsize, 0, cellsize * dimy, black)?;
+                        canvas.vline(x * 100, 0, 100 * dimy, black)?;
                     }
                     for y in 0..dimy as i16 {
-                        canvas.hline(0, cellsize * dimx, y*cellsize, black)?;
+                        canvas.hline(0, 100 * dimx, y*100, black)?;
                     }
-                    let cellsize = cellsize as i32;
-                    for coord in PointIter::new(dim) {
-                        let cell = game.grid().cell(coord);
-                        let center = coord*cellsize + Point::new(cellsize/2, cellsize/2);
-                        for direction in 0..4 {
-                            if !cell.has_neighbor(direction) {
-                                continue
+                    for x in 0..width {
+                        for y in 0..height {
+                            let (parity, index) = lat.index_of(x, y);
+                            for (dir, _) in nb.iter(parity, index) {
+                                let pos = grid.pos(parity, index, dir);
+
+                                let cx = pos.x as i16;
+                                let cy = pos.y as i16;
+                                gradient(&canvas, 15, cx, cy, Color::RGB(255, 255, 255))?;
                             }
-                            let pos = center + cellsize/4*DIRECTIONS[direction];
-                            let cx = pos.re as i16;
-                            let cy = pos.im as i16;
-                            gradient(&canvas, 15, cx, cy, Color::RGB(255, 255, 255))?;
                         }
                     }
 
-                    for (idx, player) in game.players().enumerate() {
-                        let x = (dim.re * cellsize + cellsize/2) as i16;
+                    for (idx, color) in player_colors.into_iter().enumerate() {
+                        let x = (dimx * 100 + 50) as i16;
                         let y = (30 + idx * 40) as i16;
-                        gradient(&canvas, 15, x, y, player.color())?;
+                        gradient(&canvas, 15, x, y, color)?;
                     }
                     Ok(())
                 },
-            )?,
-            marbles: marbles,
-            active_marker: create_texture(
-                creator, 31, 31, |canvas| {
-                    canvas.filled_pie(25, 15, 20, 160, 200, black)?;
-                    Ok(())
-                },
-            )?,
-            dead_marker: create_texture(
-                creator, 31, 31, |canvas| {
-                    canvas.thick_line(0, 0, 30, 30, 3, black)?;
-                    canvas.thick_line(0, 30, 30, 0, 3, black)?;
-                    Ok(())
-                },
-            )?,
-            selected: create_texture(
-                creator, ucellsize, ucellsize, |canvas| {
-                    let cellsize = cellsize as i16;
-                    canvas.thick_line(1, 1, cellsize, 1, 2, black)?;
-                    canvas.thick_line(1, 1, 1, cellsize, 2, black)?;
-                    canvas.thick_line(cellsize, 1, cellsize, cellsize, 2, black)?;
-                    canvas.thick_line(1, cellsize, cellsize, cellsize, 2, black)?;
-                    Ok(())
-                },
-            )?,
+                )?,
+                pieces: pieces,
+                active_marker: create_texture(
+                    &creator, 31, 31, |canvas| {
+                        canvas.filled_pie(25, 15, 20, 160, 200, black)?;
+                        Ok(())
+                    },
+                )?,
+                dead_marker: create_texture(
+                    &creator, 31, 31, |canvas| {
+                        canvas.thick_line(0, 0, 30, 30, 3, black)?;
+                        canvas.thick_line(0, 30, 30, 0, 3, black)?;
+                        Ok(())
+                    },
+                )?,
+                selected: create_texture(
+                    &creator, 100, 100, |canvas| {
+                        canvas.thick_line(1, 1, 100, 1, 2, black)?;
+                        canvas.thick_line(1, 1, 1, 100, 2, black)?;
+                        canvas.thick_line(100, 1, 100, 100, 2, black)?;
+                        canvas.thick_line(1, 100, 100, 100, 2, black)?;
+                        Ok(())
+                    },
+                )?,
         })
     }
 
-    pub fn update(&self, canvas: &mut Canvas<Window>, game: &Game) -> Result<(), String>{
-        let grid = game.grid();
-        let cellsize = game.cellsize();
+    fn update(&mut self, game: &Game, grid: &VisualGrid) -> Result<(), String>{
+        let cellsize = 100;
+        let canvas = &mut self.canvas;
         canvas.copy(&self.background, None, None)?;
-        for marble in grid.marbles() {
-            let rect = Rect::new(marble.get_pos().re-15, marble.get_pos().im-15, 31, 31);
+        for piece in grid.pieces() {
+            let rect = Rect::new(
+                (100.0 * piece.pos().x) as i32 - 15,
+                (100.0 * piece.pos().y) as i32 - 15,
+                31,
+                31,
+            );
             canvas.copy(
-                &self.marbles[marble.get_owner()],
+                &self.pieces[piece.owner()],
                 None,
                 Some(rect),
             )?
         }
-        let rect = Rect::new(self.dim.re as i32*cellsize as i32 + 5, game.cur_player() as i32*40 + 15, 30, 31);
+        let rect = Rect::new(self.width as i32*cellsize as i32 + 5, game.cur_player() as i32*40 + 15, 30, 31);
         canvas.copy(
             &self.active_marker,
             None,
             Some(rect),
         )?;
-        for (idx, player) in game.players().enumerate() {
-            if player.alive {
+        for (idx, player) in game.players().into_iter().enumerate() {
+            if !player.lost {
                 continue
             }
-            let rect = Rect::new(self.dim.re as i32*cellsize+35, 15+idx as i32*40, 31, 31);
+            let rect = Rect::new(self.width as i32*cellsize+35, 15+idx as i32*40, 31, 31);
             canvas.copy(
                 &self.dead_marker,
                 None,
                 Some(rect),
             )?;
         }
-        let x = game.selected().re as i32;
-        let y = game.selected().im as i32;
-        canvas.copy(
-            &self.selected,
-            None,
-            Some(Rect::new(x*cellsize, y*cellsize, cellsize as u32, cellsize as u32)),
-        )?;
 
         Ok(())
     }
-}
 
-pub fn run_game(width: usize, height: usize) -> Result<(), String> {
-    let sdl_context = sdl2::init()?;
-    let video_subsystem = sdl_context.video()?;
-    let mut event_pump = sdl_context.event_pump()?;
-
-    let cellsize = game.cellsize() as u32;
-    let mut canvas = video
-        .window("Chain reaction", 100 * (width + 1) as u32, 100 * height as u32)
-        .position_centered()
-        .build()
-        .map_err(|e| e.to_string())?
-        .into_canvas()
-        .present_vsync()
-        .accelerated()
-        .build()
-        .map_err(|e| e.to_string())?;
-    canvas.set_logical_size(100*width as u32 + 100, 100*height as u32).map_err(|e| e.to_string())?;
-
-    let texture_creator = canvas.texture_creator();
-    let renderer = Renderer::new(&texture_creator, &game)?;
-
-    'running: loop {
-        canvas.set_draw_color(Color::RGB(90, 90, 90));
-        canvas.clear();
-        for event in event_pump.poll_iter() {
+    pub fn step(&mut self, game: &Game, grid: &VisualGrid) -> Result<(), String> {
+        self.canvas.set_draw_color(Color::RGB(90, 90, 90));
+        self.canvas.clear();
+        for event in self.event_pump.poll_iter() {
             match event {
                 Event::Quit {..} |
-                Event::KeyDown { keycode: Some(Keycode::Escape), .. } => {
-                    break 'running
-                },
-                Event::KeyDown { keycode, .. } => game.keydown(keycode.unwrap()),
-                Event::MouseButtonDown {x, y, .. } => {
-                    let x = x/cellsize as i32;
-                    let y = y/cellsize as i32;
-                    if x < width && y < height {
-                        game.click(Point::new(x, y));
-                    }
-                },
-                _ => {}
+                    Event::KeyDown { keycode: Some(Keycode::Escape), .. } => {
+                        return Err("exit".to_string());
+                    },
+                    Event::MouseButtonDown {x, y, .. } => {
+                        let x = x as usize/100;
+                        let y = y as usize/100;
+                        if x < self.width && y < self.height {
+                            // game.click(Point::new(x, y));
+                        }
+                    },
+                    _ => {}
             }
         }
-        renderer.update(&mut canvas)?;
-        canvas.present();
+        self.update(game, grid)?;
+        self.canvas.present();
         std::thread::sleep(Duration::new(0, 1_000_000_000u32 / 60));
-    };
-    Ok(())
+        Ok(())
+    }
 }
