@@ -1,17 +1,13 @@
 use std::vec::Vec;
 use std::time::Duration;
 
-use sdl2::EventPump;
-use sdl2::VideoSubsystem;
 use sdl2::event::{Event,WindowEvent};
 use sdl2::keyboard::Keycode;
 use sdl2::pixels::Color;
 use sdl2::rect::Rect;
 use sdl2::gfx::primitives::DrawRenderer;
 
-use crate::grid::Point;
-use crate::game::Player;
-use crate::render::{create_texture, gradient};
+use crate::render_sdl2::{create_texture, gradient};
 
 fn color(x: u8, y: u8) -> Color {
     // Map a 256x256 square onto a color, separating into six segments with the primary and
@@ -44,12 +40,15 @@ fn color(x: u8, y: u8) -> Color {
 }
 
 pub struct Config {
-    pub players: Vec<Player>,
-    pub size: Point,
-    pub cellsize: i32,
+    pub players: Vec<Color>,
+    pub width: usize,
+    pub height: usize,
 }
 
-pub fn show_menu(video: &VideoSubsystem, event_pump: &mut EventPump) -> Result<Config, String> {
+pub fn show_menu() -> Result<Config, String> {
+    let sdl_context = sdl2::init()?;
+    let video = sdl_context.video()?;
+    let mut event_pump = sdl_context.event_pump()?;
     let mut canvas = video
         .window("Chain reaction", 800, 600)
         .resizable()
@@ -72,11 +71,12 @@ pub fn show_menu(video: &VideoSubsystem, event_pump: &mut EventPump) -> Result<C
         Ok(())
     })?;
 
-    // In case of fractional scaling, this describes the "virtual" size in pixels, i.e. mouse
-    // events are relative to this.
+    // In case of fractional scaling, this describes the "virtual" size in pixels, i.e. mouse events
+    // are relative to this.
     let mut window_size = (0, 0);
     let mut players = Vec::new();
-    let mut size = Point::new(8, 6);
+    let mut width = 8;
+    let mut height = 6;
     let mut marbles = Vec::new();
     let mut mousepos = (0u32, 0u32);
     let mut next_color: Option<Color> = None;
@@ -113,7 +113,7 @@ pub fn show_menu(video: &VideoSubsystem, event_pump: &mut EventPump) -> Result<C
                 },
                 Event::MouseButtonDown { .. } => {
                     if let Some(col) = next_color {
-                        players.push(Player::new(col));
+                        players.push(col);
                         marbles.push(
                             create_texture(&creator, 61, 61, |canvas| {
                                 gradient(&canvas, 30, 30, 30, col)?;
@@ -122,13 +122,13 @@ pub fn show_menu(video: &VideoSubsystem, event_pump: &mut EventPump) -> Result<C
                         );
                     }
                     if mousepos.0 > 600 && mousepos.1 > 320 {
-                        size.re = ((mousepos.0 - 600)/50) as i32;
-                        size.im = ((mousepos.1 - 320)/50) as i32;
-                        if size.re > 9 {
-                            size.re = 9;
+                        width = ((mousepos.0 - 600)/50) as usize;
+                        height = ((mousepos.1 - 320)/50) as usize;
+                        if width > 9 {
+                            width = 9;
                         }
-                        if size.im > 9 {
-                            size.im = 9;
+                        if height > 9 {
+                            height = 9;
                         }
                     }
                 },
@@ -153,19 +153,19 @@ pub fn show_menu(video: &VideoSubsystem, event_pump: &mut EventPump) -> Result<C
         for (i, marble) in marbles.iter().enumerate() {
             canvas.copy(&marble, None, Some(Rect::new(600 + i as i32 * 70, 50, 61, 61)))?;
         }
-        let black = Color::RGB(0, 0, 0);
-        for x in 0..=size.re as i16 {
-            canvas.vline(600+50*x, 220, 220+50*size.im as i16, black)?;
+        let black = Color::RGB(200, 200, 200);
+        for x in 0..=width as i16 {
+            canvas.vline(600+50*x, 220, 220+50*height as i16, black)?;
         }
-        for y in 0..=size.im as i16 {
-            canvas.hline(600, 600+50*size.re as i16, 220+50*y, black)?;
+        for y in 0..=height as i16 {
+            canvas.hline(600, 600+50*width as i16, 220+50*y, black)?;
         }
         canvas.present();
         std::thread::sleep(Duration::new(0, 1_000_000_000u32 / 60));
     };
     Ok(Config{
-        players: players,
-        size: size,
-        cellsize: 100,
+        players,
+        width,
+        height
     })
 }

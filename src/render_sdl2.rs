@@ -19,7 +19,7 @@ use crate::lattice::{Lattice, Neighborhood};
 use crate::game::Game;
 use crate::presentation::VisualGrid;
 
-fn gradient(canvas: &Canvas<Surface>, radius: i16, cx: i16, cy: i16, color: Color) -> Result<(), String> {
+pub fn gradient(canvas: &Canvas<Surface>, radius: i16, cx: i16, cy: i16, color: Color) -> Result<(), String> {
     let size = 2*radius+1;
     for i in 0..size {
         let mut color = color;
@@ -32,7 +32,7 @@ fn gradient(canvas: &Canvas<Surface>, radius: i16, cx: i16, cy: i16, color: Colo
 }
 
 // Create a canvas, allow the given CanvasDrawer function to fill it, and convert to a texture.
-fn create_texture<CanvasDrawer>(
+pub fn create_texture<CanvasDrawer>(
     creator: &TextureCreator<WindowContext>,
     width: u32,
     height: u32,
@@ -201,7 +201,7 @@ impl Renderer {
         Ok(())
     }
 
-    pub fn new(lat: Lattice, nb: &Neighborhood, grid: &VisualGrid)
+    pub fn new(lat: Lattice, nb: &Neighborhood, grid: &VisualGrid, players: Vec<Color>)
         -> Result<Renderer, String>
     {
         let width = lat.width();
@@ -222,11 +222,9 @@ impl Renderer {
         canvas.set_logical_size(100*width as u32 + 100, 100*height as u32)
             .map_err(|e| e.to_string())?;
 
-        let player_colors = vec![Color::RGB(255, 0, 0), Color::RGB(0, 255, 0)];
-
         let textures = Textures::try_new(
             canvas.texture_creator(),
-            |creator| { Ok::<TextureSet<'_>, String>(TextureSet::create(creator, lat, nb, grid, player_colors)?) },
+            |creator| { Ok::<TextureSet<'_>, String>(TextureSet::create(creator, lat, nb, grid, players)?) },
         )?;
 
         Ok(Renderer{

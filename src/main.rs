@@ -3,12 +3,14 @@ use std::time::Duration;
 mod lattice;
 mod game;
 mod presentation;
+mod menu;
 mod render_sdl2;
 
 use crate::lattice::Lattice;
 use crate::game::{Game, GameState};
 use crate::presentation::VisualGrid;
 use crate::render_sdl2::{Renderer, WindowEvent};
+use crate::menu::{show_menu, Config};
 
 
 struct Application {
@@ -18,11 +20,11 @@ struct Application {
 }
 
 impl Application {
-    fn new(width: usize, height: usize) -> Result<Self, String> {
-        let lat = Lattice::new(width, height);
-        let game = Game::new(lat, 2);
+    fn new(config: Config) -> Result<Self, String> {
+        let lat = Lattice::new(config.width, config.height);
+        let game = Game::new(lat, config.players.len());
         let grid = VisualGrid::new(lat, &game.nb());
-        let renderer = Renderer::new(lat, &game.nb(), &grid)?;
+        let renderer = Renderer::new(lat, &game.nb(), &grid, config.players)?;
         Ok(Self { game, grid, renderer })
     }
     fn run(&mut self) -> Result<(), String> {
@@ -58,7 +60,8 @@ impl Application {
 
 pub fn main() -> Result<(), String> {
  
-    let mut app = Application::new(5, 5)?;
+    let config = show_menu()?;
+    let mut app = Application::new(config)?;
     app.run()?;
 
     Ok(())
