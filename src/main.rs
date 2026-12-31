@@ -29,10 +29,15 @@ impl Application {
         let mut animating = false;
         loop {
             for event in self.renderer.poll_events() {
-                let _ = match event {
+                match event {
                     WindowEvent::Quit => return Ok(()),
                     WindowEvent::Click(x, y) => {
-                        self.game.add(x, y, |event| self.grid.handle_event(event))
+                        if !animating {
+                            let _ = self.game.add(
+                                x, y,
+                                |event| self.grid.handle_event(event),
+                            );
+                        }
                     }
                 };
             }
@@ -45,7 +50,7 @@ impl Application {
                     self.game.sweep(|event| self.grid.handle_event(event));
                 }
             }
-            self.renderer.step(&self.game, &self.grid)?;
+            self.renderer.update(&self.game, &self.grid)?;
             std::thread::sleep(Duration::new(0, 1_000_000_000u32 / 60));
         }
     }

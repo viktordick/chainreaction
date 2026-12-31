@@ -219,7 +219,7 @@ impl VisualGrid {
                     }
                 }
                 self.state = if full {
-                    VisualGridState::Animating(10, parity, owner)
+                    VisualGridState::Animating(20, parity, owner)
                 } else {
                     VisualGridState::Idle
                 };
@@ -231,6 +231,7 @@ impl VisualGrid {
                  * sorting into the preferred slot happens in `balance`.
                  */
                 let (src, dst) = self.cells.split_mut(parity);
+                let owner = src[srcidx].owner;
 
                 let srcslot = src[srcidx].slots[dir.index()]
                     .as_mut()
@@ -240,6 +241,7 @@ impl VisualGrid {
                     .or_else(|| srcslot.preferred.take())
                     .expect("no piece to move");
 
+                dst[dstidx].owner = owner;
                 let dstslot = dst[dstidx].slots[(-dir).index()]
                     .as_mut()
                     .expect("invalid dstdir");
@@ -249,7 +251,7 @@ impl VisualGrid {
             },
             GameEvent::SweepDone{parity, player} => {
                 self.balance(!parity);
-                self.state = VisualGridState::Animating(10, !parity, player);
+                self.state = VisualGridState::Animating(20, !parity, player);
             },
         }
     }

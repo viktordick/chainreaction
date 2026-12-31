@@ -238,7 +238,30 @@ impl Renderer {
         })
     }
 
-    fn update(&mut self, game: &Game, grid: &VisualGrid) -> Result<(), String>{
+    pub fn poll_events(&mut self) -> impl Iterator<Item = WindowEvent> + '_ {
+        self.event_pump.poll_iter().map(|event| {
+            match event {
+                Event::Quit{..} | Event::KeyDown {keycode: Some(Keycode::Escape), ..} => {
+                    Some(WindowEvent::Quit)
+                },
+                Event::MouseButtonDown{x, y, ..} => {
+                    let x = x as usize / 100;
+                    let y = y as usize / 100;
+                    if x < self.width && y < self.height {
+                        Some(WindowEvent::Click(x, y))
+                    } else {
+                        None
+                    }
+                },
+                _ => None
+            }
+        }).flatten()
+    }
+
+    pub fn update(&mut self, game: &Game, grid: &VisualGrid) -> Result<(), String> {
+        self.canvas.set_draw_color(Color::RGB(90, 90, 90));
+        self.canvas.clear();
+
         let textures = self.textures.borrow_dependent();
         let cellsize = 100;
         let canvas = &mut self.canvas;
@@ -274,33 +297,6 @@ impl Renderer {
             )?;
         }
 
-        Ok(())
-    }
-
-    pub fn poll_events(&mut self) -> impl Iterator<Item = WindowEvent> + '_ {
-        self.event_pump.poll_iter().map(|event| {
-            match event {
-                Event::Quit{..} | Event::KeyDown {keycode: Some(Keycode::Escape), ..} => {
-                    Some(WindowEvent::Quit)
-                },
-                Event::MouseButtonDown{x, y, ..} => {
-                    let x = x as usize / 100;
-                    let y = y as usize / 100;
-                    if x < self.width && y < self.height {
-                        Some(WindowEvent::Click(x, y))
-                    } else {
-                        None
-                    }
-                },
-                _ => None
-            }
-        }).flatten()
-    }
-
-    pub fn step(&mut self, game: &Game, grid: &VisualGrid) -> Result<(), String> {
-        self.canvas.set_draw_color(Color::RGB(90, 90, 90));
-        self.canvas.clear();
-        self.update(game, grid)?;
         self.canvas.present();
         Ok(())
     }
