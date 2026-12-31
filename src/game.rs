@@ -32,12 +32,17 @@ pub enum GameEvent {
         parity: Parity,
         cell: usize,
         owner: PlayerIdx,
+        full: bool,
     },
     PieceMoved {
         parity: Parity,  // source
         src: usize,
         dst: usize,
         dir: Direction,
+    },
+    SweepDone {
+        parity: Parity,
+        player: PlayerIdx,
     },
 }
 
@@ -98,15 +103,16 @@ impl Game {
                 return Err(());
             }
         }
-        trigger(GameEvent::PieceAdded{parity, cell: idx, owner: player});
         self.players[player].started = true;
         cell.owner = Some(player);
         cell.count += 1;
-        if cell.count >= cell.size {
+        let full = cell.count >= cell.size;
+        if full {
             self.state = GameState::Full(parity, player);
         } else {
             self.state = GameState::Idle(self.next_player(player));
         }
+        trigger(GameEvent::PieceAdded{parity, cell: idx, owner: player, full});
         Ok(self.state)
     }
     pub fn add_silent(&mut self, x: usize, y: usize) -> Result<GameState, ()> {
@@ -140,6 +146,7 @@ impl Game {
                 }
             }
         }
+        trigger(GameEvent::SweepDone{parity, player});
         // Check every player: Assume they lost if they started, but if you find at least one cell
         // belonging to the player, they are still kicking
         for player in self.players.iter_mut() {

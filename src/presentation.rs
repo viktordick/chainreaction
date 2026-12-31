@@ -5,6 +5,8 @@
  * A piece has a position, stored as floating point coordinate within the lattice (distance between
  * two cells is 1.0).
  */
+use std::iter::zip;
+
 use euclid::Vector2D;
 use array_macro::array;
 
@@ -40,7 +42,7 @@ impl Piece {
 }
 
 // One direction in a cell - can hold up to two Pieces
-#[derive(Default)]
+#[derive(Default, Debug)]
 struct Slot {
     // preferred slot
     preferred: Option<Piece>,
@@ -53,6 +55,7 @@ pub struct VisualCell {
     num_slots: usize,
     center: Pos,
     slots: [Option<Slot>; 4],
+    owner: Option<PlayerIdx>,
 }
 impl VisualCell {
     fn new(lat: Lattice, nb: &Neighborhood, parity: Parity, index: usize) -> Self {
@@ -64,7 +67,7 @@ impl VisualCell {
             slots[dir.index()] = Some(Slot::default());
             num_slots += 1;
         }
-        Self {num_slots, center, slots}
+        Self {num_slots, center, slots, owner: None}
     }
     fn num_pieces(&self) -> usize {
         self.slots.iter()
@@ -163,11 +166,26 @@ impl VisualCell {
             }
         }
     }
+    fn pieces(&self) -> impl Iterator<Item = &Piece> + '_ {
+        self.slots.iter()
+            .filter_map(Option::as_ref)
+            .flat_map(|slot| {
+                slot.preferred.iter().chain(slot.pending.iter())
+            })
+    }
+    fn pieces_mut(&mut self) -> impl Iterator<Item = &mut Piece> + '_ {
+        self.slots.iter_mut()
+            .filter_map(Option::as_mut)
+            .flat_map(|slot| {
+                slot.preferred.iter_mut().chain(slot.pending.iter_mut())
+            })
+    }
 }
 
+#[derive(Debug)]
 enum VisualGridState {
     Idle,
-    Animating(u32, Parity),  // remaining steps
+    Animating(u32 /* remaining steps */, Parity, PlayerIdx),
 }
 
 pub struct VisualGrid {
@@ -185,8 +203,26 @@ impl VisualGrid {
 
     pub fn handle_event(&mut self, event: GameEvent) {
         match event {
-            GameEvent::PieceAdded{..} => {
-
+            GameEvent::PieceAdded{parity, cell, owner, full} => {
+                let cell = &mut self.cells[parity][cell];
+                cell.owner = Some(owner);
+                let center = cell.center;
+                for (dir, slot) in zip(Direction::ALL.into_iter(), cell.slots.iter_mut()) {
+                    if let Some(slot) = slot {
+                        if slot.preferred.is_none() {
+                            slot.preferred = Some(Piece{
+                                owner,
+                                pos: VisualCell::disp(center, dir),
+                            });
+                            break;
+                        }
+                    }
+                }
+                self.state = if full {
+                    VisualGridState::Animating(10, parity, owner)
+                } else {
+                    VisualGridState::Idle
+                };
             },
             GameEvent::PieceMoved{parity, src: srcidx, dst: dstidx, dir} => {
                 /* As reaction to a movement operation, move a piece from the source (from the given
@@ -211,6 +247,10 @@ impl VisualGrid {
                 assert!(dstslot.pending.is_none(), "expected pending slot to be empty");
                 dstslot.pending = Some(piece);
             },
+            GameEvent::SweepDone{parity, player} => {
+                self.balance(!parity);
+                self.state = VisualGridState::Animating(10, !parity, player);
+            },
         }
     }
 
@@ -225,28 +265,33 @@ impl VisualGrid {
     }
 
     pub fn step(&mut self) {
-        let (steps, parity) = match self.state {
+        let (steps, parity, owner) = match self.state {
             VisualGridState::Idle => { return },
-            VisualGridState::Animating(steps, parity) => { (steps, parity) },
+            VisualGridState::Animating(steps, parity, owner) => { (steps, parity, owner) },
         };
         for cell in self.cells[parity].iter_mut() {
             cell.step(steps);
         }
+        if steps == 0 {
+            for cell in self.cells[parity].iter_mut() {
+                if let Some(owner) = cell.owner {
+                    for piece in cell.pieces_mut() {
+                        piece.owner = owner;
+                    }
+                }
+            }
+        }
         self.state = if steps == 0 {
             VisualGridState::Idle
         } else {
-            VisualGridState::Animating(steps - 1, parity)
+            VisualGridState::Animating(steps - 1, parity, owner)
         };
     }
 
     pub fn pieces(&self) -> impl Iterator<Item = &Piece> + '_ {
         [Parity::Even, Parity::Odd]
             .iter()
-            .flat_map(|&parity| self.cells[parity].iter())
-            .flat_map(|cell| cell.slots.iter())
-            .filter_map(Option::as_ref)
-            .flat_map(|slot| {
-                slot.preferred.iter().chain(slot.pending.iter())
-            })
+                .flat_map(|&parity| self.cells[parity].iter())
+                .flat_map(|cell| cell.pieces())
     }
 }

@@ -24,9 +24,12 @@ impl Application {
         Ok(Self { game, grid, renderer })
     }
     fn run(&mut self) -> Result<(), String> {
-        let handle = |event| self.grid.handle_event(event);
-        self.game.add(0, 0, handle);
+        self.game.add(0, 0, |event| self.grid.handle_event(event));
+        self.game.add(0, 1, |event| self.grid.handle_event(event));
+        self.game.add(0, 0, |event| self.grid.handle_event(event));
+        self.game.sweep(|event| self.grid.handle_event(event));
         loop {
+            self.grid.step();
             self.renderer.step(&self.game, &self.grid)?;
         }
         Ok(())
