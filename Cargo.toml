@@ -10,10 +10,10 @@ edition = "2021"
 array-macro = "2.1.5"
 euclid = "0.22.14"
 
-# [dependencies.sdl2]
-# version = "0.35.2"
-# default-features = false
-# features = ["gfx", "ttf"]
+[dependencies.sdl2]
+version = "0.35.2"
+default-features = false
+features = ["gfx", "ttf"]
 
 # [profile.release]
 # opt-level = 'z'

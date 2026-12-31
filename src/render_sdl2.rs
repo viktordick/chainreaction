@@ -13,9 +13,6 @@ use sdl2::pixels::{Color,PixelFormatEnum};
 use sdl2::gfx::primitives::DrawRenderer;
 use sdl2::ttf;
 
-use crate::grid::{Point, PointIter, DIRECTIONS};
-use crate::game::Game;
-
 // Create a canvas, allow the given CanvasDrawer function to fill it, and convert to a texture.
 pub fn create_texture<CanvasDrawer>(
     creator: &TextureCreator<WindowContext>,
@@ -48,7 +45,8 @@ pub fn gradient(canvas: &Canvas<Surface>, radius: i16, cx: i16, cy: i16, color: 
 // Rendering helper. This pre-renders all required textures and copies them to the board
 // accordingly.
 pub struct Renderer<'a> {
-    dim: Point,
+    width: usize,
+    height: usize,
     background: Texture<'a>,
     marbles: Vec<Texture<'a>>,
     active_marker: Texture<'a>,
@@ -57,7 +55,7 @@ pub struct Renderer<'a> {
 }
 impl<'a> Renderer<'a> {
 
-    fn add_coords(background: &mut Canvas<Surface>, dim: Point, cellsize: i32) -> Result<(), String> {
+    fn add_coords(background: &mut Canvas<Surface>, width: usize, height: usize, cellsize: i32) -> Result<(), String> {
         let fontcontext = ttf::init().map_err(|e| e.to_string())?;
         let font = fontcontext.load_font("/usr/share/fonts/liberation/LiberationMono-Regular.ttf", 18)?;
         let creator = background.texture_creator();
@@ -83,16 +81,16 @@ impl<'a> Renderer<'a> {
             Ok(())
         };
         let cellsize = cellsize as i32;
-        for i in 0..dim.re {
+        for i in 0..width {
             render(65+i as u8, cellsize * i + cellsize/2, 10)?;
         };
-        for i in 0..dim.im{
+        for i in 0..height {
             render(49+i as u8, 10, cellsize * i + cellsize/2)?;
         }
         Ok(())
     }
 
-    pub fn new(creator: &'a TextureCreator<WindowContext>, game: &Game)
+    pub fn new(creator: &'a TextureCreator<WindowContext>, width: usize, height: usize)
         -> Result<Renderer<'a>, String>
     {
         let black = Color::RGB(0, 0, 0);
@@ -108,21 +106,21 @@ impl<'a> Renderer<'a> {
             );
         }
 
-        let dim = game.dim();
-        let cellsize = game.cellsize();
+        let cellsize = 100;
         let ucellsize = cellsize as u32;
 
         Ok(Renderer{
-            dim: dim,
+            width: width,
+            height: height,
             background: create_texture(
-                creator, ucellsize*(dim.re+1) as u32, ucellsize*dim.im as u32,
+                creator, ucellsize*(width+1) as u32, ucellsize*height as u32,
                 |mut canvas| {
                     canvas.set_draw_color(Color::RGB(200, 200, 200));
                     canvas.clear();
-                    Renderer::add_coords(&mut canvas, dim, cellsize)?;
+                    Renderer::add_coords(&mut canvas, width, height, cellsize)?;
                     let cellsize = cellsize as i16;
-                    let dimx = dim.re as i16;
-                    let dimy = dim.im as i16;
+                    let dimx = width as i16;
+                    let dimy = height as i16;
                     for x in 0..=dimx {
                         canvas.vline(x * cellsize, 0, cellsize * dimy, black)?;
                     }
@@ -220,11 +218,14 @@ impl<'a> Renderer<'a> {
     }
 }
 
-pub fn run_game(video: &VideoSubsystem, event_pump: &mut EventPump, game: &mut Game) -> Result<(), String> {
-    let dim = game.dim();
+pub fn run_game(width: usize, height: usize) -> Result<(), String> {
+    let sdl_context = sdl2::init()?;
+    let video_subsystem = sdl_context.video()?;
+    let mut event_pump = sdl_context.event_pump()?;
+
     let cellsize = game.cellsize() as u32;
     let mut canvas = video
-        .window("Chain reaction", cellsize*(dim.re+1) as u32, cellsize*dim.im as u32)
+        .window("Chain reaction", 100 * (width + 1) as u32, 100 * height as u32)
         .position_centered()
         .build()
         .map_err(|e| e.to_string())?
@@ -233,7 +234,7 @@ pub fn run_game(video: &VideoSubsystem, event_pump: &mut EventPump, game: &mut G
         .accelerated()
         .build()
         .map_err(|e| e.to_string())?;
-    canvas.set_logical_size(100*dim.re as u32 + 100, 100*dim.im as u32).map_err(|e| e.to_string())?;
+    canvas.set_logical_size(100*width as u32 + 100, 100*height as u32).map_err(|e| e.to_string())?;
 
     let texture_creator = canvas.texture_creator();
     let renderer = Renderer::new(&texture_creator, &game)?;
@@ -251,15 +252,14 @@ pub fn run_game(video: &VideoSubsystem, event_pump: &mut EventPump, game: &mut G
                 Event::MouseButtonDown {x, y, .. } => {
                     let x = x/cellsize as i32;
                     let y = y/cellsize as i32;
-                    if x < dim.re && y < dim.im {
+                    if x < width && y < height {
                         game.click(Point::new(x, y));
                     }
                 },
                 _ => {}
             }
         }
-        game.step();
-        renderer.update(&mut canvas, &game)?;
+        renderer.update(&mut canvas)?;
         canvas.present();
         std::thread::sleep(Duration::new(0, 1_000_000_000u32 / 60));
     };
