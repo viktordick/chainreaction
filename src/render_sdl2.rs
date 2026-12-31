@@ -229,7 +229,7 @@ impl<'a> Renderer<'a> {
             Some(rect),
         )?;
         for (idx, player) in game.players().into_iter().enumerate() {
-            if !player.lost {
+            if !player.lost() {
                 continue
             }
             let rect = Rect::new(self.width as i32*cellsize+35, 15+idx as i32*40, 31, 31);
