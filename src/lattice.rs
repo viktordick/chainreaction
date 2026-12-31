@@ -234,7 +234,7 @@ fn neighbors_have_correct_directions() {
                             _ => None,
                         };
                         let (parity, index) = lat.index_of(x, y);
-                        let actual = nb.index(parity, index, dir);
+                        let actual = nb.grid[parity][index][dir as usize];
                         assert_eq!(
                             actual,
                             expected,

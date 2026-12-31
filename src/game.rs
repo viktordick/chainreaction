@@ -16,10 +16,10 @@ pub struct Cell {
     size: usize,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum GameState {
-    Idle,
-    Full(Parity),
+    Idle(PlayerIdx),
+    Full(Parity, PlayerIdx),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -42,7 +42,7 @@ pub struct Game {
     nb: Neighborhood,
     cells: LatticeOf<Cell>,
     players: Vec<Player>,
-    cur_player: PlayerIdx,
+    state: GameState,
 }
 impl Game {
     pub fn new(lat: Lattice, num_players: usize) -> Self {
@@ -56,48 +56,59 @@ impl Game {
         });
         let mut players = Vec::with_capacity(num_players);
         players.resize_with(num_players, Player::default);
-        Self { lat, nb, cells, players, cur_player: 0}
+        Self { lat, nb, cells, players, state: GameState::Idle(0)}
     }
 
     pub fn nb(&self) -> &Neighborhood { &self.nb }
-    fn set_next_player(&mut self) {
+
+    fn next_player(&self, idx: usize) -> usize {
+        let mut idx = idx;
         loop {
-            self.cur_player = (self.cur_player + 1) % self.players.len();
-            if !self.players[self.cur_player].lost { break };
+            idx = (idx + 1) % self.players.len();
+            if !self.players[idx].lost { break };
         }
+        idx
     }
 
     /* Add a piece to one cell. */
     pub fn add<F>(&mut self, x: usize, y: usize, mut trigger: F) -> Result<GameState, ()>
         where F: FnMut(GameEvent)
     {
+        let player = match self.state {
+            GameState::Full(_, _) => { return Err(()) },
+            GameState::Idle(player) => player,
+        };
         let (parity, idx) = self.lat.index_of(x, y);
         let (src, _dst) = self.cells.split_mut(parity);
         let cell = &mut src[idx];
         if let Some(orig_owner) = cell.owner {
-            if orig_owner != self.cur_player {
+            if orig_owner != player {
                 return Err(());
             }
         }
-        trigger(GameEvent::PieceAdded{parity, cell: idx, owner: self.cur_player});
-        self.players[self.cur_player].started = true;
-        cell.owner = Some(self.cur_player);
+        trigger(GameEvent::PieceAdded{parity, cell: idx, owner: player});
+        self.players[player].started = true;
+        cell.owner = Some(player);
         cell.count += 1;
         if cell.count >= cell.size {
-            Ok(GameState::Full(parity))
+            self.state = GameState::Full(parity, player);
         } else {
-            self.set_next_player();
-            Ok(GameState::Idle)
+            self.state = GameState::Idle(self.next_player(player));
         }
+        Ok(self.state)
     }
     pub fn add_silent(&mut self, x: usize, y: usize) -> Result<GameState, ()> {
         self.add(x, y, |_| {})
     }
 
     /* Scan any possibly full cells and spread them to neighboring cells. */
-    pub fn sweep<F>(&mut self, parity: Parity, mut trigger: F) -> GameState
+    pub fn sweep<F>(&mut self, mut trigger: F) -> GameState
         where F: FnMut(GameEvent)
     {
+        let (parity, player) = match self.state {
+            GameState::Idle(_) => {return self.state},
+            GameState::Full(parity, player) => (parity, player),
+        };
         let mut full = false; // If any neighbor became full
         let (src, dst) = self.cells.split_mut(parity);
         for (index, cell) in src.iter_mut().enumerate() {
@@ -130,14 +141,14 @@ impl Game {
             }
         }
         if full {
-            GameState::Full(!parity)
+            self.state = GameState::Full(!parity, player)
         } else {
-            self.set_next_player();
-            GameState::Idle
+            self.state = GameState::Idle(self.next_player(player));
         }
+        self.state
     }
-    pub fn sweep_silent(&mut self, parity: Parity) -> GameState {
-        self.sweep(parity, |_| {})
+    pub fn sweep_silent(&mut self) -> GameState {
+        self.sweep(|_| {})
     }
 }
 
@@ -163,30 +174,37 @@ fn test_game() {
     assert_eq!(size(&game), [vec![2, 2, 4, 2, 2], vec![3, 3, 3, 3]]);
 
     // Add two pieces from player 1 to top-left corner and one from player 2 to top right
-    assert_eq!(game.add_silent(0, 0), Ok(Idle));  // x - -
+    assert_eq!(game.add_silent(0, 0), Ok(Idle(1)));  // x - -
     assert_eq!(count(&game), [vec![1, 0, 0, 0, 0], vec![0, 0, 0, 0]]);
+
     assert_eq!(game.add_silent(0, 0), Err(()));  // belongs to the other player!
     assert_eq!(count(&game), [vec![1, 0, 0, 0, 0], vec![0, 0, 0, 0]]);
-    assert_eq!(game.add_silent(2, 0), Ok(Idle)); // x - o
+
+    assert_eq!(game.add_silent(2, 0), Ok(Idle(0))); // x - o
     assert_eq!(count(&game), [vec![1, 1, 0, 0, 0], vec![0, 0, 0, 0]]);
-    assert_eq!(game.add_silent(0, 0), Ok(Full(Even))); // 2x - o
+
+    assert_eq!(game.add_silent(0, 0), Ok(Full(Even, 0))); // 2x - o
     assert_eq!(count(&game), [vec![2, 1, 0, 0, 0], vec![0, 0, 0, 0]]);
-    assert_eq!(game.sweep_silent(Even), Idle); // - x o | x - -
+
+    assert_eq!(game.sweep_silent(), Idle(1)); // - x o | x - -
     assert_eq!(game.cells[Even][0].count, 0);
     assert_eq!(game.cells[Odd][0].count, 1);
     assert_eq!(count(&game), [vec![0, 1, 0, 0, 0], vec![1, 1, 0, 0]]);
+
     // Continue placing pieces to these two fields
-    assert_eq!(game.add_silent(2, 0), Ok(Full(Even))); // - x 2o | x - -
-    assert_eq!(game.sweep_silent(Even), Idle); // - 2o - | x - o
-    assert_eq!(game.add_silent(0, 0), Ok(Idle)); // x 2o - | x - o
-    assert_eq!(game.add_silent(2, 0), Ok(Idle)); // x 2o o | x - o
+    assert_eq!(game.add_silent(2, 0), Ok(Full(Even, 1))); // - x 2o | x - -
+    assert_eq!(game.sweep_silent(), Idle(0)); // - 2o - | x - o
+
+    assert_eq!(game.add_silent(0, 0), Ok(Idle(1))); // x 2o - | x - o
+    assert_eq!(game.add_silent(2, 0), Ok(Idle(0))); // x 2o o | x - o
     assert_eq!(count(&game), [vec![1, 1, 0, 0, 0], vec![2, 1, 1, 0]]);
-    assert_eq!(game.add_silent(0, 0), Ok(Full(Even))); // 2x 2o o | x - o
-    assert_eq!(game.sweep_silent(Even), Full(Odd)); // - 3x o | 2x - o
+
+    assert_eq!(game.add_silent(0, 0), Ok(Full(Even, 0))); // 2x 2o o | x - o
+    assert_eq!(game.sweep_silent(), Full(Odd, 0)); // - 3x o | 2x - o
     assert_eq!(count(&game), [vec![0, 1, 0, 0, 0], vec![3, 2, 1, 0]]);
-    assert_eq!(game.sweep_silent(Odd), Full(Even)); // x - 2x | 2x x o
+    assert_eq!(game.sweep_silent(), Full(Even, 0)); // x - 2x | 2x x o
     assert_eq!(count(&game), [vec![1, 2, 1, 0, 0], vec![0, 2, 1, 0]]);
-    assert_eq!(game.sweep_silent(Even), Idle); // x x - | 2x x 2x
+    assert_eq!(game.sweep_silent(), Idle(0)); // x x - | 2x x 2x
     assert_eq!(count(&game), [vec![1, 0, 1, 0, 0], vec![1, 2, 2, 0]]);
     assert_eq!(
         collect(&game, |c: &Cell| c.owner),

@@ -1,7 +1,7 @@
 mod lattice;
 mod game;
 mod presentation;
-mod render_sdl2;
+// mod render_sdl2;
 
 use crate::lattice::Lattice;
 use crate::game::Game;
@@ -28,7 +28,7 @@ impl Application {
 
 pub fn main() -> Result<(), String> {
  
-    run_game(&video_subsystem, &mut event_pump, &mut game)?;
+    // run_game(&video_subsystem, &mut event_pump, &mut game)?;
 
     Ok(())
 }
