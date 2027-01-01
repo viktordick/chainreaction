@@ -1,14 +1,14 @@
-use anyhow::Result;
-use sdl3::pixels::Color;
-/*
 use std::vec::Vec;
 use std::time::Duration;
+
+use anyhow::Result;
 
 use sdl3::{
     event::{Event,WindowEvent},
     keyboard::Keycode,
     pixels::Color,
-    rect::Rect,
+    render::{Canvas, FRect},
+    video::Window,
 };
 
 use crate::render_sdl3::{create_texture, gradient};
@@ -42,7 +42,24 @@ fn color(x: u8, y: u8) -> Color {
         }
     }
 }
-*/
+
+fn filled_circle(
+    canvas: &mut Canvas<Window>,
+    cx: i32,
+    cy: i32,
+    radius: i32,
+    color: Color,
+) -> Result<()> {
+    canvas.set_draw_color(color);
+    for dy in -radius..=radius {
+        let dx = ((radius * radius - dy * dy) as f64).sqrt() as i32;
+        canvas.draw_line(
+            (cx - dx, cy + dy),
+            (cx + dx, cy + dy),
+        )?;
+    }
+    Ok(())
+}
 
 pub struct Config {
     pub players: Vec<Color>,
@@ -51,27 +68,21 @@ pub struct Config {
 }
 
 pub fn show_menu() -> Result<Config> {
-    Ok(Config{
-        players: vec![Color::RGB(255, 0, 0), Color::RGB(0, 255, 0)],
-        width: 8,
-        height: 8,
-    })
-    /*
-    let sdl_context = sdl3::init().map_err(|e| e.to_string())?;
-    let video = sdl_context.video().map_err(|e| e.to_string())?;
-    let mut event_pump = sdl_context.event_pump().map_err(|e| e.to_string())?;
+    let sdl_context = sdl3::init()?;
+    let video = sdl_context.video()?;
+    let mut event_pump = sdl_context.event_pump()?;
     let mut canvas = video
         .window("Chain reaction", 800, 600)
         .resizable()
-        .build()
-        .map_err(|e| e.to_string())?
+        .build()?
         .into_canvas();
 
     let creator = canvas.texture_creator();
     let texture_bg = create_texture(&creator, 256, 256, |canvas| {
         for x in 0..256 {
             for y in 0..256 {
-                canvas.pixel(x, y, color(x as u8, y as u8))?;
+                canvas.set_draw_color(color(x as u8, y as u8));
+                canvas.draw_point((x as f32, y as f32))?;
             }
         }
         Ok(())
@@ -122,26 +133,27 @@ pub fn show_menu() -> Result<Config> {
                         players.push(col);
                         marbles.push(
                             create_texture(&creator, 61, 61, |canvas| {
-                                gradient(&canvas, 30, 30, 30, col)?;
+                                gradient(&mut *canvas, 30., 30., 30., col)?;
                                 Ok(())
                             })?
                         );
-                    }
-                    if mousepos.0 > 600 && mousepos.1 > 320 {
-                        width = ((mousepos.0 - 600)/50) as usize;
-                        height = ((mousepos.1 - 320)/50) as usize;
-                        if width > 9 {
-                            width = 9;
-                        }
-                        if height > 9 {
-                            height = 9;
-                        }
                     }
                 },
                 Event::KeyDown { keycode: Some(Keycode::Backspace), .. } => {
                     players.pop();
                     marbles.pop();
                 },
+                Event::KeyDown { keycode: Some(keycode), .. } => {
+                    match keycode {
+                        Keycode::Left => width -= 1,
+                        Keycode::Right => width += 1,
+                        Keycode::Up => height -= 1,
+                        Keycode::Down => height += 1,
+                        _ => {},
+                    };
+                    width = width.clamp(2, 9);
+                    height = height.clamp(2, 9);
+                }
                 _ => continue,
             }
         }
@@ -150,21 +162,29 @@ pub fn show_menu() -> Result<Config> {
         if output_size.0 > 600 && output_size.1 > 600 {
             canvas.copy(
                 &texture_bg, None,
-                Some(Rect::new(50, (output_size.1 as i32-512)/2,512,512))
+                Some(FRect::new(50., (output_size.1 as f32-512.)/2.,512.,512.))
             )?;
         }
         if let Some(col) = next_color {
-            canvas.filled_circle(mousepos.0 as i16, mousepos.1 as i16, 20, col)?;
+            filled_circle(&mut canvas, mousepos.0 as i32, mousepos.1 as i32, 20, col)?;
         };
         for (i, marble) in marbles.iter().enumerate() {
-            canvas.copy(&marble, None, Some(Rect::new(600 + i as i32 * 70, 50, 61, 61)))?;
+            canvas.copy(&marble, None, Some(FRect::new(600. + i as f32 * 70., 50., 61., 61.)))?;
         }
-        let black = Color::RGB(200, 200, 200);
+        let black = Color::RGB(0, 0, 0);
         for x in 0..=width as i16 {
-            canvas.vline(600+50*x, 220, 220+50*height as i16, black)?;
+            canvas.set_draw_color(black);
+            canvas.draw_line(
+                (600. + 50. * x as f32, 220.),
+                (600. + 50. * x as f32, 220. + 50. * height as f32),
+            )?;
         }
         for y in 0..=height as i16 {
-            canvas.hline(600, 600+50*width as i16, 220+50*y, black)?;
+            canvas.set_draw_color(black);
+            canvas.draw_line(
+                (600., 220. + 50. * y as f32),
+                (600. + 50. * width as f32, 220. + 50. * y as f32),
+            )?;
         }
         canvas.present();
         std::thread::sleep(Duration::new(0, 1_000_000_000u32 / 60));
@@ -174,5 +194,4 @@ pub fn show_menu() -> Result<Config> {
         width,
         height
     })
-    */
 }

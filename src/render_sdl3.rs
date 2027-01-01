@@ -74,7 +74,7 @@ fn gradient_circle(
 
     Ok(())
 }
-fn gradient(canvas: &mut Canvas<Surface>, radius: f32, cx: f32, cy: f32, color: Color) -> Result<()> {
+pub fn gradient(canvas: &mut Canvas<Surface>, radius: f32, cx: f32, cy: f32, color: Color) -> Result<()> {
     gradient_circle(canvas, radius, cx, cy, lighten(color, 0.8), color)
 }
 
