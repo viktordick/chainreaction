@@ -1,13 +1,17 @@
+use anyhow::Result;
+use sdl3::pixels::Color;
+/*
 use std::vec::Vec;
 use std::time::Duration;
 
-use sdl2::event::{Event,WindowEvent};
-use sdl2::keyboard::Keycode;
-use sdl2::pixels::Color;
-use sdl2::rect::Rect;
-use sdl2::gfx::primitives::DrawRenderer;
+use sdl3::{
+    event::{Event,WindowEvent},
+    keyboard::Keycode,
+    pixels::Color,
+    rect::Rect,
+};
 
-use crate::render_sdl2::{create_texture, gradient};
+use crate::render_sdl3::{create_texture, gradient};
 
 fn color(x: u8, y: u8) -> Color {
     // Map a 256x256 square onto a color, separating into six segments with the primary and
@@ -38,6 +42,7 @@ fn color(x: u8, y: u8) -> Color {
         }
     }
 }
+*/
 
 pub struct Config {
     pub players: Vec<Color>,
@@ -45,21 +50,22 @@ pub struct Config {
     pub height: usize,
 }
 
-pub fn show_menu() -> Result<Config, String> {
-    let sdl_context = sdl2::init()?;
-    let video = sdl_context.video()?;
-    let mut event_pump = sdl_context.event_pump()?;
+pub fn show_menu() -> Result<Config> {
+    Ok(Config{
+        players: vec![Color::RGB(255, 0, 0), Color::RGB(0, 255, 0)],
+        width: 8,
+        height: 8,
+    })
+    /*
+    let sdl_context = sdl3::init().map_err(|e| e.to_string())?;
+    let video = sdl_context.video().map_err(|e| e.to_string())?;
+    let mut event_pump = sdl_context.event_pump().map_err(|e| e.to_string())?;
     let mut canvas = video
         .window("Chain reaction", 800, 600)
         .resizable()
-        .allow_highdpi()
         .build()
         .map_err(|e| e.to_string())?
-        .into_canvas()
-        .present_vsync()
-        .accelerated()
-        .build()
-        .map_err(|e| e.to_string())?;
+        .into_canvas();
 
     let creator = canvas.texture_creator();
     let texture_bg = create_texture(&creator, 256, 256, |canvas| {
@@ -102,12 +108,12 @@ pub fn show_menu() -> Result<Config, String> {
                         let offset = (output_size.1 as u32-512)/2;
                         if mousepos.0 >= 50 && mousepos.0 < 562
                             && mousepos.1 >= offset && mousepos.1 < offset + 512 {
-                            next_color = Some(color(
-                                ((mousepos.0-50)/2) as u8,
-                                ((mousepos.1-offset)/2) as u8,
-                            ));
-                        } else {
-                            next_color = None;
+                                next_color = Some(color(
+                                        ((mousepos.0-50)/2) as u8,
+                                        ((mousepos.1-offset)/2) as u8,
+                                ));
+                            } else {
+                                next_color = None;
                         }
                     }
                 },
@@ -168,4 +174,5 @@ pub fn show_menu() -> Result<Config, String> {
         width,
         height
     })
+    */
 }
