@@ -1,15 +1,17 @@
 use std::time::Duration;
 
+use anyhow::Result;
+
 mod lattice;
 mod game;
 mod presentation;
 mod menu;
-mod render_sdl2;
+mod render_sdl3;
 
 use crate::lattice::Lattice;
 use crate::game::{Game, GameState};
 use crate::presentation::VisualGrid;
-use crate::render_sdl2::{Renderer, WindowEvent};
+use crate::render_sdl3::{Renderer, WindowEvent};
 use crate::menu::{show_menu, Config};
 
 
@@ -20,14 +22,14 @@ struct Application {
 }
 
 impl Application {
-    fn new(config: Config) -> Result<Self, String> {
+    fn new(config: Config) -> Result<Self> {
         let lat = Lattice::new(config.width, config.height);
         let game = Game::new(lat, config.players.len());
         let grid = VisualGrid::new(lat, &game.nb());
         let renderer = Renderer::new(lat, &game.nb(), &grid, config.players)?;
         Ok(Self { game, grid, renderer })
     }
-    fn run(&mut self) -> Result<(), String> {
+    fn run(&mut self) -> Result<()> {
         let mut animating = false;
         loop {
             for event in self.renderer.poll_events() {
@@ -58,7 +60,7 @@ impl Application {
     }
 }
 
-pub fn main() -> Result<(), String> {
+pub fn main() -> Result<()> {
  
     let config = show_menu()?;
     let mut app = Application::new(config)?;
