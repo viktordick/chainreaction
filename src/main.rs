@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{anyhow, Result};
 
 mod game;
 mod lattice;
@@ -62,6 +62,9 @@ impl Application {
 
 pub fn main() -> Result<()> {
     let config = show_menu()?;
+    if config.players.len() < 1 {
+        return Err(anyhow!("no players selected"));
+    }
     let mut app = Application::new(config)?;
     app.run()?;
 

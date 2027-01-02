@@ -40,15 +40,15 @@ fn color(x: u8, y: u8) -> Color {
 
 fn filled_circle(
     canvas: &mut Canvas<Window>,
-    cx: i32,
-    cy: i32,
+    cx: u32,
+    cy: u32,
     radius: i32,
     color: Color,
 ) -> Result<()> {
     canvas.set_draw_color(color);
     for dy in -radius..=radius {
-        let dx = ((radius * radius - dy * dy) as f64).sqrt() as i32;
-        canvas.draw_line((cx - dx, cy + dy), (cx + dx, cy + dy))?;
+        let dx = ((radius * radius - dy * dy) as f64).sqrt() as u32;
+        canvas.draw_line((cx - dx, cy + dy as u32), (cx + dx, cy + dy as u32))?;
     }
     Ok(())
 }
@@ -63,9 +63,14 @@ pub fn show_menu() -> Result<Config> {
     let sdl_context = sdl3::init()?;
     let video = sdl_context.video()?;
     let mut event_pump = sdl_context.event_pump()?;
+    let mut window_size = (1200, 612);
     let mut canvas = video
-        .window("Chain reaction", 800, 600)
-        .resizable()
+        .window(
+            "Chain reaction menu",
+            window_size.0 as u32,
+            window_size.1 as u32,
+        )
+        // .resizable()
         .build()?
         .into_canvas();
 
@@ -82,11 +87,10 @@ pub fn show_menu() -> Result<Config> {
 
     // In case of fractional scaling, this describes the "virtual" size in pixels, i.e. mouse events
     // are relative to this.
-    let mut window_size = (0, 0);
     let mut players = Vec::new();
     let mut width = 8;
     let mut height = 6;
-    let mut marbles = Vec::new();
+    let mut pieces = Vec::new();
     let mut mousepos = (0u32, 0u32);
     let mut next_color: Option<Color> = None;
     let mut running = true;
@@ -114,15 +118,14 @@ pub fn show_menu() -> Result<Config> {
                             (x as f32 / window_size.0 as f32 * output_size.0 as f32) as u32,
                             (y as f32 / window_size.1 as f32 * output_size.1 as f32) as u32,
                         );
-                        let offset = (output_size.1 as u32 - 512) / 2;
                         if mousepos.0 >= 50
                             && mousepos.0 < 562
-                            && mousepos.1 >= offset
-                            && mousepos.1 < offset + 512
+                            && mousepos.1 >= 50
+                            && mousepos.1 < 562
                         {
                             next_color = Some(color(
                                 ((mousepos.0 - 50) / 2) as u8,
-                                ((mousepos.1 - offset) / 2) as u8,
+                                ((mousepos.1 - 50) / 2) as u8,
                             ));
                         } else {
                             next_color = None;
@@ -132,7 +135,7 @@ pub fn show_menu() -> Result<Config> {
                 Event::MouseButtonDown { .. } => {
                     if let Some(col) = next_color {
                         players.push(col);
-                        marbles.push(create_texture(&creator, 61, 61, |canvas| {
+                        pieces.push(create_texture(&creator, 61, 61, |canvas| {
                             gradient(&mut *canvas, 30., 30., 30., col)?;
                             Ok(())
                         })?);
@@ -143,7 +146,7 @@ pub fn show_menu() -> Result<Config> {
                     ..
                 } => {
                     players.pop();
-                    marbles.pop();
+                    pieces.pop();
                 }
                 Event::KeyDown {
                     keycode: Some(keycode),
@@ -165,40 +168,31 @@ pub fn show_menu() -> Result<Config> {
         canvas.set_draw_color(Color::RGB(200, 200, 200));
         canvas.clear();
         if output_size.0 > 600 && output_size.1 > 600 {
-            canvas.copy(
-                &texture_bg,
-                None,
-                Some(FRect::new(
-                    50.,
-                    (output_size.1 as f32 - 512.) / 2.,
-                    512.,
-                    512.,
-                )),
-            )?;
+            canvas.copy(&texture_bg, None, Some(FRect::new(50., 50., 512., 512.)))?;
         }
         if let Some(col) = next_color {
-            filled_circle(&mut canvas, mousepos.0 as i32, mousepos.1 as i32, 20, col)?;
+            filled_circle(&mut canvas, mousepos.0, mousepos.1, 20, col)?;
         };
-        for (i, marble) in marbles.iter().enumerate() {
+        for (i, piece) in pieces.iter().enumerate() {
             canvas.copy(
-                &marble,
+                &piece,
                 None,
                 Some(FRect::new(600. + i as f32 * 70., 50., 61., 61.)),
             )?;
         }
         let black = Color::RGB(0, 0, 0);
-        for x in 0..=width as i16 {
+        for x in 0..=width {
             canvas.set_draw_color(black);
             canvas.draw_line(
-                (600. + 50. * x as f32, 220.),
-                (600. + 50. * x as f32, 220. + 50. * height as f32),
+                (600. + 50. * x as f32, 120.),
+                (600. + 50. * x as f32, 120. + 50. * height as f32),
             )?;
         }
-        for y in 0..=height as i16 {
+        for y in 0..=height {
             canvas.set_draw_color(black);
             canvas.draw_line(
-                (600., 220. + 50. * y as f32),
-                (600. + 50. * width as f32, 220. + 50. * y as f32),
+                (600., 120. + 50. * y as f32),
+                (600. + 50. * width as f32, 120. + 50. * y as f32),
             )?;
         }
         canvas.present();
