@@ -3,8 +3,8 @@
  * mutable references for next-neighbor interactions.
  */
 
-use std::ops::{Not, Index, IndexMut, Neg};
 use array_macro::array;
+use std::ops::{Index, IndexMut, Neg, Not};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(usize)]
@@ -15,19 +15,16 @@ pub enum Direction {
     Down = 3,
 }
 impl Direction {
-    pub const ALL: [Self; 4] = [
-        Self::Right,
-        Self::Up,
-        Self::Left,
-        Self::Down,
-    ];
-    pub fn index(self) -> usize { self as usize }
+    pub const ALL: [Self; 4] = [Self::Right, Self::Up, Self::Left, Self::Down];
+    pub fn index(self) -> usize {
+        self as usize
+    }
 }
 
 impl Neg for Direction {
     type Output = Self;
     fn neg(self) -> Self::Output {
-        Direction::ALL[(self.index()+2)%4]
+        Direction::ALL[(self.index() + 2) % 4]
     }
 }
 
@@ -38,7 +35,7 @@ pub enum Parity {
 }
 impl Parity {
     pub fn of(x: usize, y: usize) -> Self {
-        match (x^y) & 1 {
+        match (x ^ y) & 1 {
             0 => Self::Even,
             _ => Self::Odd,
         }
@@ -62,10 +59,14 @@ pub struct Lattice {
 }
 impl Lattice {
     pub fn new(width: usize, height: usize) -> Lattice {
-        Lattice{ width, height }
+        Lattice { width, height }
     }
-    pub fn width(&self) -> usize { self.width }
-    pub fn height(&self) -> usize { self.height }
+    pub fn width(&self) -> usize {
+        self.width
+    }
+    pub fn height(&self) -> usize {
+        self.height
+    }
     // point -> index
     pub fn index_of(&self, x: usize, y: usize) -> (Parity, usize) {
         // This one is easy, it makes no difference if the width is even.
@@ -96,13 +97,18 @@ pub struct LatticeOf<T> {
 }
 impl<T> LatticeOf<T> {
     pub fn new<F>(lat: Lattice, populate: F) -> Self
-        where F: Fn(Parity, usize) -> T
+    where
+        F: Fn(Parity, usize) -> T,
     {
         let create_lat = |parity| {
             // If there is an odd number of points, the even sublattice has one more element than
             // the odd one
-            let size = lat.width*lat.height/2
-                + if lat.width*lat.height%2 == 1 && parity == Parity::Even { 1 } else { 0 };
+            let size = lat.width * lat.height / 2
+                + if lat.width * lat.height % 2 == 1 && parity == Parity::Even {
+                    1
+                } else {
+                    0
+                };
             let mut elems = Vec::with_capacity(size);
             for index in 0..size {
                 elems.push(populate(parity, index));
@@ -117,7 +123,7 @@ impl<T> LatticeOf<T> {
     pub fn split_mut(&mut self, parity: Parity) -> (&mut Vec<T>, &mut Vec<T>) {
         match parity {
             Parity::Even => (&mut self.even, &mut self.odd),
-            Parity::Odd =>  (&mut self.odd, &mut self.even),
+            Parity::Odd => (&mut self.odd, &mut self.even),
         }
     }
 }
@@ -149,35 +155,42 @@ impl Neighborhood {
             let (x, y) = lat.point_at(parity, index);
             let neighbor = |dir| {
                 let (x, y) = match Direction::ALL[dir] {
-                    Direction::Right if x+1 < lat.width => (x+1, y),
-                    Direction::Up if y > 0 => (x, y-1),
-                    Direction::Left if x > 0 => (x-1, y),
-                    Direction::Down if y+1 < lat.height => (x, y+1),
-                    _ => {return None},
+                    Direction::Right if x + 1 < lat.width => (x + 1, y),
+                    Direction::Up if y > 0 => (x, y - 1),
+                    Direction::Left if x > 0 => (x - 1, y),
+                    Direction::Down if y + 1 < lat.height => (x, y + 1),
+                    _ => return None,
                 };
                 Some(lat.index_of(x, y).1)
             };
             array![dir => neighbor(dir); 4]
         });
-        Neighborhood{ grid: grid }
+        Neighborhood { grid: grid }
     }
     /* For a given lattice point, iterate over its neighbors */
-    pub fn iter(&self, parity: Parity, index: usize) -> impl Iterator<Item = (Direction, usize)> + '_ {
+    pub fn iter(
+        &self,
+        parity: Parity,
+        index: usize,
+    ) -> impl Iterator<Item = (Direction, usize)> + '_ {
         Direction::ALL
             .into_iter()
-            .filter_map(move |dir| {
-                self.grid[parity][index][dir.index()].map(|index| (dir, index))
-            })
+            .filter_map(move |dir| self.grid[parity][index][dir.index()].map(|index| (dir, index)))
     }
 }
-
 
 // ------ TESTS -----
 
 #[test]
 fn construction_3x3() {
     // Check that a 3x3 lattice has 5 even and 4 odd points
-    let lattice = LatticeOf::<()>::new(Lattice{width: 3, height: 3}, |_, _| ());
+    let lattice = LatticeOf::<()>::new(
+        Lattice {
+            width: 3,
+            height: 3,
+        },
+        |_, _| (),
+    );
 
     assert_eq!(lattice.even.len(), 5);
     assert_eq!(lattice.odd.len(), 4);
@@ -187,7 +200,7 @@ fn construction_3x3() {
 fn indexer_roundtrip() {
     for width in 1..10 {
         for height in 1..10 {
-            let idx = Lattice{ width, height };
+            let idx = Lattice { width, height };
 
             for y in 0..height {
                 for x in 0..width {
@@ -208,7 +221,7 @@ fn indexer_roundtrip() {
 fn neighbors_have_correct_directions() {
     for width in 1..10 {
         for height in 1..10 {
-            let lat = Lattice{width, height};
+            let lat = Lattice { width, height };
             let nb = Neighborhood::new(lat);
             let mut indices = Vec::new();
             for x in 0..height {
@@ -223,25 +236,18 @@ fn neighbors_have_correct_directions() {
                 for y in 0..height {
                     for dir in Direction::ALL {
                         let expected = match dir {
-                            Direction::Right if x + 1 < width =>
-                                Some(lat.index_of(x + 1, y).1),
-                            Direction::Up if y > 0 =>
-                                Some(lat.index_of(x, y - 1).1),
-                            Direction::Left if x > 0 =>
-                                Some(lat.index_of(x - 1, y).1),
-                            Direction::Down if y + 1 < height =>
-                                Some(lat.index_of(x, y + 1).1),
+                            Direction::Right if x + 1 < width => Some(lat.index_of(x + 1, y).1),
+                            Direction::Up if y > 0 => Some(lat.index_of(x, y - 1).1),
+                            Direction::Left if x > 0 => Some(lat.index_of(x - 1, y).1),
+                            Direction::Down if y + 1 < height => Some(lat.index_of(x, y + 1).1),
                             _ => None,
                         };
                         let (parity, index) = lat.index_of(x, y);
                         let actual = nb.grid[parity][index][dir as usize];
                         assert_eq!(
-                            actual,
-                            expected,
+                            actual, expected,
                             "{width}x{height}, cell ({}, {}), direction {:?}",
-                            x,
-                            y,
-                            dir,
+                            x, y, dir,
                         );
                     }
                 }

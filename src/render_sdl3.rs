@@ -4,19 +4,19 @@ use anyhow::Result;
 use self_cell::self_cell;
 
 use sdl3::{
-    EventPump,
     event::Event,
     keyboard::Keycode,
-    video::{Window,WindowContext},
-    render::{Canvas,Texture,TextureCreator,FRect},
+    pixels::{Color, PixelFormat},
+    render::{Canvas, FRect, Texture, TextureCreator},
     surface::Surface,
-    pixels::{Color,PixelFormat},
     ttf,
+    video::{Window, WindowContext},
+    EventPump,
 };
 use sdl3_sys::render::SDL_RendererLogicalPresentation;
 
-use crate::lattice::{Lattice, Neighborhood};
 use crate::game::Game;
+use crate::lattice::{Lattice, Neighborhood};
 use crate::presentation::VisualGrid;
 
 pub fn lighten(color: Color, amount: f32) -> Color {
@@ -52,9 +52,7 @@ fn gradient_circle(
     for y in 0..size {
         let dy = y as f32 - radius;
 
-        let half_length = (radius * radius - dy * dy)
-            .max(0.0)
-            .sqrt();
+        let half_length = (radius * radius - dy * dy).max(0.0).sqrt();
 
         let t = y as f32 / (size - 1).max(1) as f32;
 
@@ -74,7 +72,13 @@ fn gradient_circle(
 
     Ok(())
 }
-pub fn gradient(canvas: &mut Canvas<Surface>, radius: f32, cx: f32, cy: f32, color: Color) -> Result<()> {
+pub fn gradient(
+    canvas: &mut Canvas<Surface>,
+    radius: f32,
+    cx: f32,
+    cy: f32,
+    color: Color,
+) -> Result<()> {
     gradient_circle(canvas, radius, cx, cy, lighten(color, 0.8), color)
 }
 
@@ -83,15 +87,14 @@ pub fn create_texture<CanvasDrawer>(
     creator: &TextureCreator<WindowContext>,
     width: u32,
     height: u32,
-    draw: CanvasDrawer
+    draw: CanvasDrawer,
 ) -> Result<Texture<'_>>
-where CanvasDrawer: Fn(&mut Canvas<Surface>) -> Result<()>
+where
+    CanvasDrawer: Fn(&mut Canvas<Surface>) -> Result<()>,
 {
-    let mut canvas = Surface::new(width, height, PixelFormat::RGBA8888)?
-        .into_canvas()?;
+    let mut canvas = Surface::new(width, height, PixelFormat::RGBA8888)?.into_canvas()?;
     draw(&mut canvas)?;
-    Ok(creator
-        .create_texture_from_surface(canvas.into_surface())?)
+    Ok(creator.create_texture_from_surface(canvas.into_surface())?)
 }
 
 struct TextureSet<'a> {
@@ -115,17 +118,17 @@ impl<'a> TextureSet<'a> {
         let height = lat.height();
         let mut pieces = Vec::with_capacity(player_colors.len());
         for &color in &player_colors {
-            pieces.push(
-                create_texture(&creator, 31, 31, |canvas| {
-                    gradient(canvas, 15., 15., 15., color)?;
-                    Ok(())
-                })?
-            );
+            pieces.push(create_texture(&creator, 31, 31, |canvas| {
+                gradient(canvas, 15., 15., 15., color)?;
+                Ok(())
+            })?);
         }
-        Ok(Self{
+        Ok(Self {
             pieces,
             background: create_texture(
-                &creator, 100*(width+1) as u32, 100*height as u32,
+                &creator,
+                100 * (width + 1) as u32,
+                100 * height as u32,
                 |canvas| {
                     canvas.set_draw_color(Color::RGB(200, 200, 200));
                     canvas.clear();
@@ -163,24 +166,20 @@ impl<'a> TextureSet<'a> {
                         gradient(&mut *canvas, 15., x, y, color)?;
                     }
                     Ok(())
-                }
-            )?,
-            active_marker: create_texture(
-                &creator, 31, 31, |canvas| {
-                    canvas.set_draw_color(black);
-                    canvas.draw_line((5., 5.), (20., 15.))?;
-                    canvas.draw_line((5., 25.), (20., 15.))?;
-                    Ok(())
                 },
             )?,
-            dead_marker: create_texture(
-                &creator, 31, 31, |canvas| {
-                    canvas.set_draw_color(black);
-                    canvas.draw_line((0., 0.), (30., 30.))?;
-                    canvas.draw_line((0., 30.), (30., 0.))?;
-                    Ok(())
-                }
-            )?,
+            active_marker: create_texture(&creator, 31, 31, |canvas| {
+                canvas.set_draw_color(black);
+                canvas.draw_line((5., 5.), (20., 15.))?;
+                canvas.draw_line((5., 25.), (20., 15.))?;
+                Ok(())
+            })?,
+            dead_marker: create_texture(&creator, 31, 31, |canvas| {
+                canvas.set_draw_color(black);
+                canvas.draw_line((0., 0.), (30., 30.))?;
+                canvas.draw_line((0., 30.), (30., 0.))?;
+                Ok(())
+            })?,
             /*
             selected: create_texture(
                 &creator, 100, 100, |canvas| {
@@ -221,66 +220,69 @@ pub struct Renderer {
     textures: Textures,
 }
 impl Renderer {
-
     fn add_coords(background: &mut Canvas<Surface>, width: usize, height: usize) -> Result<()> {
         let fontcontext = ttf::init()?;
-        let font = fontcontext.load_font("/usr/share/fonts/liberation/LiberationMono-Regular.ttf", 18.)?;
+        let font = fontcontext.load_font(
+            "/usr/share/fonts/liberation/LiberationMono-Regular.ttf",
+            18.,
+        )?;
         let creator = background.texture_creator();
         let mut render = |character: u8, posx: i32, posy: i32| -> Result<()> {
             let bytes: [u8; 1] = [character];
             let s = str::from_utf8(&bytes)?;
-            let rendered = font.render(&s).blended(Color::RGB(0,0,0))?;
+            let rendered = font.render(&s).blended(Color::RGB(0, 0, 0))?;
             let texture = rendered.as_texture(&creator)?;
             let w = rendered.width() as f32;
             let h = rendered.height() as f32;
             background.copy(
                 &texture,
                 None,
-                Some(
-                    FRect::new(
-                        posx as f32 - w/2.,
-                        posy as f32 - h/2.,
-                        w,
-                        h,
-                    )
-                )
+                Some(FRect::new(posx as f32 - w / 2., posy as f32 - h / 2., w, h)),
             )?;
             Ok(())
         };
         for i in 0..width {
-            render(65+i as u8, 100 * i as i32 + 50, 10)?;
-        };
+            render(65 + i as u8, 100 * i as i32 + 50, 10)?;
+        }
         for i in 0..height {
-            render(49+i as u8, 10, 100 * i as i32 + 50)?;
+            render(49 + i as u8, 10, 100 * i as i32 + 50)?;
         }
         Ok(())
     }
 
-    pub fn new(lat: Lattice, nb: &Neighborhood, grid: &VisualGrid, players: Vec<Color>)
-        -> Result<Renderer>
-    {
+    pub fn new(
+        lat: Lattice,
+        nb: &Neighborhood,
+        grid: &VisualGrid,
+        players: Vec<Color>,
+    ) -> Result<Renderer> {
         let width = lat.width();
         let height = lat.height();
         let sdl_context = sdl3::init()?;
         let video_subsystem = sdl_context.video()?;
         let event_pump = sdl_context.event_pump()?;
         let mut canvas = video_subsystem
-            .window("Chain reaction", 100 * (width + 1) as u32, 100 * height as u32)
+            .window(
+                "Chain reaction",
+                100 * (width + 1) as u32,
+                100 * height as u32,
+            )
             .position_centered()
             .build()?
             .into_canvas();
         canvas.set_logical_size(
-            100*width as u32 + 100,
-            100*height as u32,
+            100 * width as u32 + 100,
+            100 * height as u32,
             SDL_RendererLogicalPresentation::STRETCH,
         )?;
 
-        let textures = Textures::try_new(
-            canvas.texture_creator(),
-            |creator| { Ok::<TextureSet<'_>, anyhow::Error>(TextureSet::create(creator, lat, nb, grid, players)?) },
-        )?;
+        let textures = Textures::try_new(canvas.texture_creator(), |creator| {
+            Ok::<TextureSet<'_>, anyhow::Error>(TextureSet::create(
+                creator, lat, nb, grid, players,
+            )?)
+        })?;
 
-        Ok(Renderer{
+        Ok(Renderer {
             width,
             height,
             event_pump,
@@ -290,12 +292,15 @@ impl Renderer {
     }
 
     pub fn poll_events(&mut self) -> impl Iterator<Item = WindowEvent> + '_ {
-        self.event_pump.poll_iter().map(|event| {
-            match event {
-                Event::Quit{..} | Event::KeyDown {keycode: Some(Keycode::Escape), ..} => {
-                    Some(WindowEvent::Quit)
-                },
-                Event::MouseButtonDown{x, y, ..} => {
+        self.event_pump
+            .poll_iter()
+            .map(|event| match event {
+                Event::Quit { .. }
+                | Event::KeyDown {
+                    keycode: Some(Keycode::Escape),
+                    ..
+                } => Some(WindowEvent::Quit),
+                Event::MouseButtonDown { x, y, .. } => {
                     let x = x as usize / 100;
                     let y = y as usize / 100;
                     if x < self.width && y < self.height {
@@ -303,10 +308,10 @@ impl Renderer {
                     } else {
                         None
                     }
-                },
-                _ => None
-            }
-        }).flatten()
+                }
+                _ => None,
+            })
+            .flatten()
     }
 
     pub fn update(&mut self, game: &Game, grid: &VisualGrid) -> Result<()> {
@@ -324,38 +329,26 @@ impl Renderer {
                 31.,
                 31.,
             );
-            canvas.copy(
-                &textures.pieces[piece.owner()],
-                None,
-                Some(rect),
-            )?
+            canvas.copy(&textures.pieces[piece.owner()], None, Some(rect))?
         }
         let rect = FRect::new(
-            self.width as f32*cellsize + 5.,
-            game.cur_player() as f32*40. + 15.,
+            self.width as f32 * cellsize + 5.,
+            game.cur_player() as f32 * 40. + 15.,
             30.,
-            31.
+            31.,
         );
-        canvas.copy(
-            &textures.active_marker,
-            None,
-            Some(rect),
-        )?;
+        canvas.copy(&textures.active_marker, None, Some(rect))?;
         for (idx, player) in game.players().into_iter().enumerate() {
             if !player.lost() {
-                continue
+                continue;
             }
             let rect = FRect::new(
-                self.width as f32*cellsize+35.,
-                15.+idx as f32*40.,
+                self.width as f32 * cellsize + 35.,
+                15. + idx as f32 * 40.,
                 31.,
                 31.,
             );
-            canvas.copy(
-                &textures.dead_marker,
-                None,
-                Some(rect),
-            )?;
+            canvas.copy(&textures.dead_marker, None, Some(rect))?;
         }
 
         self.canvas.present();

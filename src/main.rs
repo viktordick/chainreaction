@@ -2,18 +2,17 @@ use std::time::Duration;
 
 use anyhow::Result;
 
-mod lattice;
 mod game;
-mod presentation;
+mod lattice;
 mod menu;
+mod presentation;
 mod render_sdl3;
 
-use crate::lattice::Lattice;
 use crate::game::{Game, GameState};
+use crate::lattice::Lattice;
+use crate::menu::{show_menu, Config};
 use crate::presentation::VisualGrid;
 use crate::render_sdl3::{Renderer, WindowEvent};
-use crate::menu::{show_menu, Config};
-
 
 struct Application {
     game: Game,
@@ -27,7 +26,11 @@ impl Application {
         let game = Game::new(lat, config.players.len());
         let grid = VisualGrid::new(lat, &game.nb());
         let renderer = Renderer::new(lat, &game.nb(), &grid, config.players)?;
-        Ok(Self { game, grid, renderer })
+        Ok(Self {
+            game,
+            grid,
+            renderer,
+        })
     }
     fn run(&mut self) -> Result<()> {
         let mut animating = false;
@@ -37,10 +40,7 @@ impl Application {
                     WindowEvent::Quit => return Ok(()),
                     WindowEvent::Click(x, y) => {
                         if !animating {
-                            let _ = self.game.add(
-                                x, y,
-                                |event| self.grid.handle_event(event),
-                            );
+                            let _ = self.game.add(x, y, |event| self.grid.handle_event(event));
                         }
                     }
                 };
@@ -61,7 +61,6 @@ impl Application {
 }
 
 pub fn main() -> Result<()> {
- 
     let config = show_menu()?;
     let mut app = Application::new(config)?;
     app.run()?;
